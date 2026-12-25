@@ -39,7 +39,9 @@ To turn on bill photos and the online munim, copy `.env.example` to `.env` and a
 
 ## Put it online
 
-It is ready for Vercel: import the folder, keep the Vite defaults and add the key under Environment Variables if you want bill photos and the online munim. The files in `api/` become serverless functions. Microphone access and offline use need HTTPS, which Vercel provides.
+Every push to `main` on GitHub is published to the live site by Vercel.
+
+To host your own copy: It is ready for Vercel: import the folder, keep the Vite defaults and add the key under Environment Variables if you want bill photos and the online munim. The files in `api/` become serverless functions. Microphone access and offline use need HTTPS, which Vercel provides.
 
 Anyone with the link can use the AI on your key, so set a spending limit.
 
