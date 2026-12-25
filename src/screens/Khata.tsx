@@ -14,7 +14,7 @@ export function Khata() {
   const [q, setQ] = useState('');
   const [add, setAdd] = useState(false);
   const bal = balances(d);
-  const list = d.customers.filter((c) => matches(q, [c.name, c.phone ?? ''])).map((c) => ({ c, b: bal.get(c.id) ?? { amount: 0, since: null } })).sort((a, b) => b.b.amount - a.b.amount);
+  const list = d.customers.filter((c) => matches(q, [c.name, c.phone ?? '', c.email ?? ''])).map((c) => ({ c, b: bal.get(c.id) ?? { amount: 0, since: null } })).sort((a, b) => b.b.amount - a.b.amount);
   const owed = [...bal.values()].filter((b) => b.amount > 0), due = dueReminders(d, now);
   return (
     <div className="page">
@@ -40,7 +40,8 @@ export function Khata() {
   );
 }
 
-type Details = { name: string; phone?: string; auto?: number };
+type Details = { name: string; phone?: string; email?: string; mute?: boolean; auto?: number };
+const okMail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s.trim());
 /* The phone's own contact picker, on Android Chrome */
 const book = (navigator as unknown as { contacts?: { select(f: string[]): Promise<{ name?: string[]; tel?: string[] }[]> } }).contacts;
 
@@ -53,18 +54,21 @@ function PersonForm({ old, onClose, onSave, onRemove }: { old?: Details; onClose
   const { L } = useShop();
   const [name, setName] = useState(old?.name ?? '');
   const [phone, setPhone] = useState(old?.phone ?? '');
+  const [email, setEmail] = useState(old?.email ?? ''), [mute, setMute] = useState(!!old?.mute);
   const [auto, setAuto] = useState<number | undefined>(old ? old.auto : 7);
   const [due, setDue] = useState<number | null>(null);
   const bad = !!phone.trim() && !fullPhone(phone);
   return (
     <Sheet title={old?.name || L('New customer', 'नया ग्राहक')} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); onSave({ name: name.trim(), phone: phone.replace(/[^\d+]/g, '') || undefined, auto }, due); }}>
+      <form onSubmit={(e) => { e.preventDefault(); onSave({ name: name.trim(), phone: phone.replace(/[^\d+]/g, '') || undefined, email: email.trim() || undefined, mute: mute || undefined, auto }, due); }}>
         {book && <button type="button" className="btn plain" onClick={() => book!.select(['name', 'tel']).then(([c]) => { if (c?.name?.[0]) setName(c.name[0]); if (c?.tel?.[0]) setPhone(c.tel[0]); }).catch(() => {})}>{L('Pick from phone contacts', 'फ़ोन के कॉन्टैक्ट से चुनें')}</button>}
         <Text label={L('Name', 'नाम')} value={name} onChange={setName} auto={!old} />
         <Text label={L('WhatsApp number', 'व्हाट्सऐप नंबर')} value={phone} onChange={setPhone} type="tel" inputMode="tel" placeholder="98765 43210" hint={bad ? L('This number does not look complete. It needs 10 digits.', 'नंबर पूरा नहीं लगता। 10 अंक चाहिए।') : L('Reminders go to this number.', 'याद दिलाने का संदेश इसी पर जाएगा।')} />
+        <Text label={L('Email', 'ईमेल')} value={email} onChange={setEmail} type="email" inputMode="email" hint={email.trim() && !okMail(email) ? L('This email does not look right.', 'यह ईमेल सही नहीं लगता।') : undefined} />
         {!old && <Num label={L('Already owes, from the old notebook', 'पुरानी कॉपी में बाकी')} prefix="₹" value={due} onChange={setDue} />}
+        <label className="switch"><input type="checkbox" checked={!mute} onChange={(e) => setMute(!e.target.checked)} /><span><b>{L('Send offers too', 'ऑफर भी भेजें')}</b></span></label>
         <Every value={auto} onChange={setAuto} />
-        <button className="btn" disabled={!name.trim() || bad}>{L('Save customer', 'ग्राहक सेव करें')}</button>
+        <button className="btn" disabled={!name.trim() || bad || (!!email.trim() && !okMail(email))}>{L('Save customer', 'ग्राहक सेव करें')}</button>
         {onRemove && <button type="button" className="link red wide" onClick={onRemove}>{L('Remove customer', 'ग्राहक हटाएं')}</button>}
       </form>
     </Sheet>
@@ -95,11 +99,11 @@ export function Person({ id }: { id: string }) {
   return (
     <div className="page">
       <Top title={c.name} to="khata"><button className="link" onClick={() => setForm('edit')}>{L('Change', 'बदलें')}</button></Top>
-      <section className="owed"><Face name={c.name} /><p>{c.phone ? <a href={'tel:+' + num}>{c.phone}</a> : <button className="link" onClick={() => setForm('edit')}>{L('Add number', 'नंबर जोड़ें')}</button>}</p><b className={b.amount > 0 ? 'red' : ''}>{b.amount > 0 ? L(`Owes ${rs(b.amount)}`, `${rs(b.amount)} बाकी`) : b.amount < 0 ? L(`${rs(-b.amount)} in advance`, `${rs(-b.amount)} पहले से जमा`) : L('All paid', 'सब चुका दिया')}</b></section>
+      <section className="owed"><Face name={c.name} /><p>{c.phone ? <a href={'tel:+' + num}>{c.phone}</a> : <button className="link" onClick={() => setForm('edit')}>{L('Add number', 'नंबर जोड़ें')}</button>}{c.email && <a href={'mailto:' + c.email}>{c.email}</a>}</p><b className={b.amount > 0 ? 'red' : ''}>{b.amount > 0 ? L(`Owes ${rs(b.amount)}`, `${rs(b.amount)} बाकी`) : b.amount < 0 ? L(`${rs(-b.amount)} in advance`, `${rs(-b.amount)} पहले से जमा`) : L('All paid', 'सब चुका दिया')}</b></section>
       {b.since && <p>{L(`Oldest amount is from ${dateText(b.since, lang)}, ${daysBetween(b.since, now)} days ago.`, `सबसे पुराना ${dateText(b.since, lang)} का है, ${daysBetween(b.since, now)} दिन पहले।`)}</p>}
       <div className="acts"><button className="btn" onClick={() => { setAmt(null); setForm('got'); }}>{L('Got money', 'पैसे मिले')}</button><button className="btn lal" onClick={() => { setAmt(null); setForm('gave'); }}>{L('Write credit', 'उधार लिखें')}</button></div>
       {b.amount > 0 && <>
-        <button className="btn plain" onClick={() => useStore.setState({ sending: [id] })}>{L('Remind on WhatsApp', 'व्हाट्सऐप पर याद दिलाएं')}</button>
+        <button className="btn plain" onClick={() => useStore.setState({ sending: [id] })}>{L('Send a reminder', 'याद दिलाएं')}</button>
         <fieldset><legend>{c.promise ? L(`Promised to pay on ${dateText(fromKey(c.promise), lang)}`, `${dateText(fromKey(c.promise), lang)} को देने का वादा`) : L('When will they pay?', 'कब देंगे?')}</legend>
           <div className="tabs">{([[1, L('Tomorrow', 'कल')], [7, L('In a week', 'हफ्ते में')], [15, L('In 15 days', '15 दिन में')]] as const).map(([n, t]) => { const k = dayKey(addDays(now, n)); return <button key={n} aria-pressed={c.promise === k} onClick={() => edit({ promise: c.promise === k ? undefined : k })}>{t}</button>; })}</div></fieldset>
       </>}

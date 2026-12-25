@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useShop } from '../ctx';
 import { apply, brief, checkActs, plan, think, type Act, type Line, type Reply } from '../lib/agent';
 import { aisle } from '../lib/catalog';
+import { cutPrice } from '../lib/promo';
 import { cartTotal } from '../lib/shop';
 import { canListen, speak, useSpeech } from '../lib/speech';
+import { bestGuess } from '../lib/voice';
+import { Ear } from '../ui/Voice';
+import { shelves } from '../lib/catalog';
 import { nameOf, qtyText, rs, rsExact, uid } from '../lib/util';
 import { go, noCart, useStore, type Msg } from '../store';
 import type { Pay } from '../types';
@@ -36,7 +40,7 @@ export function Munim() {
     put({ text: r.text, acts: r.acts, go: r.go });
     if (spoken && r.text) speak(r.text, lang);
   };
-  const sp = useSpeech(lang, (t) => send(t, true));
+  const sp = useSpeech((t) => send(t, true), { pick: (a) => bestGuess(a, d) });
   useEffect(() => { if (listen) { useStore.setState({ listen: false }); if (canListen) sp.start(); } }, [listen]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!useStore.getState().chat.length) { const p = plan(d, m, lang); put({ text: p.text, acts: p.acts }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (chat.length > 1) end.current?.scrollIntoView({ block: 'end' }); }, [chat.length, busy]);
@@ -64,6 +68,7 @@ export function Munim() {
       </div>
       <div className="ask">
         {(sp.on || trouble) && <p className="live" role="status">{sp.on ? sp.live || L('Listening. Say what was sold, or ask.', 'सुन रहे हैं। बिक्री बताएं, या पूछें।') : trouble}</p>}
+        {sp.on && <Ear />}
         {server.ai && chat.length < 2 && <p className="hint">{L('Questions this phone cannot answer go to the online AI with your stock, sales and customer balances. Phone numbers are not sent.', 'जो सवाल फ़ोन नहीं समझता, वह ऑनलाइन एआई को जाता है, साथ में स्टॉक, बिक्री और ग्राहकों का बाकी भी। फ़ोन नंबर नहीं जाते।')}</p>}
         <div className="tries">{tries.map((t) => <button key={t} onClick={() => send(t)}>{t}</button>)}</div>
         <form onSubmit={(e) => { e.preventDefault(); send(text); }}>
@@ -110,6 +115,14 @@ function Todo({ a, msg, i }: { a: Act; msg: Msg; i: number }) {
     title = L(`Lower the price of ${a.items.length}, before the date passes`, `तारीख से पहले ${a.items.length} के दाम घटाएं`);
     body = goods(a.items.map((x) => ({ pid: x.pid, qty: 1 })), (id) => `${rsExact(find(id)!.price)} → ${rsExact(a.items.find((x) => x.pid === id)!.price)}`);
     buttons = <button className="btn" onClick={() => run(L('Offers are on', 'छूट लग गई'))}>{L('Start offers', 'छूट लगाएं')}</button>;
+  } else if (a.do === 'cut') {
+    title = L(`${a.pct}% off for 7 days`, `7 दिन ${a.pct}% छूट`);
+    body = goods(a.pids.map((pid) => ({ pid, qty: 1 })), (id) => `${rsExact(find(id)!.price)} → ${rsExact(cutPrice(find(id)!, a.pct))}`);
+    buttons = <button className="btn" onClick={() => run(L('Discount is on', 'छूट लग गई'))}>{L('Start discount', 'छूट शुरू करें')}</button>;
+  } else if (a.do === 'coupon') {
+    title = L(`Make coupon ${a.code}: ${a.pct}% off`, `कूपन ${a.code} बनाएं: ${a.pct}% छूट`);
+    body = <p>{a.shelf ? nameOf(shelves.find((s) => s.id === a.shelf)!, lang) : L('On the whole bill, for 30 days', 'पूरे बिल पर, 30 दिन तक')}</p>;
+    buttons = <button className="btn" onClick={() => run(L(`Coupon ${a.code} is ready`, `कूपन ${a.code} तैयार`))}>{L('Make coupon', 'कूपन बनाएं')}</button>;
   } else if (a.do === 'price') {
     const p = find(a.pid);
     title = p ? L(`Sell ${p.en} at ${rsExact(a.price)} instead of ${rsExact(p.price)}`, `${p.hi} ${rsExact(p.price)} की जगह ${rsExact(a.price)} में बेचें`) : '';

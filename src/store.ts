@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { del, get as idbGet, set as idbSet } from 'idb-keyval';
 import type { Data, Lang, Unit } from './types';
 import type { Incoming } from './lib/shop';
+import type { Account } from './lib/cloud';
 import type { Act } from './lib/agent';
 import { uid } from './lib/util';
 
@@ -25,8 +26,16 @@ interface State {
   /** who is waiting for a reminder to be sent */
   sending: string[];
   /** what the server has been connected to */
-  server: { ai: boolean; whatsapp: boolean };
-  draft: (Incoming & { key: string })[];
+  server: { ai: boolean; whatsapp: boolean; email: boolean; accounts: boolean };
+  account: Account | null;
+  sync: 'off' | 'saved' | 'saving' | 'offline' | 'licence' | 'error';
+  /** barcode camera, and what a scan does */
+  scan: 'sell' | 'receive' | null;
+  /** an offer being sent to customers one by one */
+  blast: { ids: string[]; text: string } | null;
+  coupon: string | null;
+  /** want: from the buying list, ticked off when it is seen */
+  draft: (Incoming & { key: string; want?: number; ok?: boolean })[];
   unmatched: Unmatched[];
   toast: Toast | null;
   saveFailed: boolean;
@@ -41,10 +50,10 @@ interface State {
   clearCart(): void;
 }
 
-const noCart = { cart: {}, cartCust: null, cartName: null, note: null, billOpen: false };
+const noCart = { cart: {}, cartCust: null, cartName: null, note: null, billOpen: false, coupon: null };
 
 export const useStore = create<State>()((set, get) => ({
-  ready: false, data: null, ...noCart, listen: false, chat: [], sending: [], server: { ai: false, whatsapp: false }, draft: [], unmatched: [], toast: null, saveFailed: false,
+  ready: false, data: null, ...noCart, listen: false, chat: [], sending: [], server: { ai: false, whatsapp: false, email: false, accounts: false }, account: null, sync: 'off', scan: null, blast: null, draft: [], unmatched: [], toast: null, saveFailed: false,
 
   async load() {
     try {

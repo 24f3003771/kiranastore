@@ -1,10 +1,10 @@
 import type { Batch, Data, Entry, Lang, Pay, Product, Sale } from '../types';
 import { popularity, shelfLife, starter } from './catalog';
-import { expectOver, learn } from './predict';
+import { expectOver, learn, plainAuto } from './predict';
 import { DAY, addDays, dayKey, r3, startOfDay } from './util';
 
 const empty = (lang: Lang): Data => ({
-  v: 1, lang, shop: { name: '', upi: '', sample: false },
+  v: 1, lang, shop: { name: '', upi: '', sample: false, auto: { ...plainAuto, on: true } },
   products: [], customers: [], sales: [], entries: [], closes: [], torn: {}, list: {},
 });
 export { empty };
@@ -79,7 +79,7 @@ export function sampleShop(lang: Lang, now: number): Data {
 
   return {
     ...empty(lang),
-    shop: { name: lang === 'hi' ? 'गुप्ता किराना स्टोर' : 'Gupta Kirana Store', upi: '', sample: true },
+    shop: { name: lang === 'hi' ? 'गुप्ता किराना स्टोर' : 'Gupta Kirana Store', upi: 'demo.shop@example', sample: true, auto: { ...plainAuto, on: true } },
     products, customers, sales, entries,
   };
 }

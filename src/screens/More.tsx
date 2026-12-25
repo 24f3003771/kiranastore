@@ -5,6 +5,7 @@ import { addDays, dateText, dayKey, rs, startOfDay } from '../lib/util';
 import { stockText, remindText } from '../lib/remind';
 import { go, useStore } from '../store';
 import type { Data } from '../types';
+import { StoreCard } from './Account';
 import { Num, Sheet, Text, Top } from '../ui/kit';
 
 export function Hisaab() {
@@ -50,9 +51,8 @@ export function Settings() {
   const { act, setLang, wipe, start, say } = useStore();
   const [name, setName] = useState(d.shop.name);
   const [upi, setUpi] = useState(d.shop.upi);
-  const server = useStore((s) => s.server);
+  const { server, account } = useStore();
   const [msg, setMsg] = useState(d.shop.msg ?? stockText(d.lang));
-  const [pin, setPin] = useState(d.shop.pin ?? '');
   const [sure, setSure] = useState(false);
   const [restore, setRestore] = useState<Data | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -74,16 +74,17 @@ export function Settings() {
         <Text label={L('UPI ID', 'यूपीआई आईडी')} value={upi} onChange={setUpi} placeholder="name@bank" inputMode="email" hint={okUpi ? L('Used for the payment QR and reminders.', 'क्यूआर और याद दिलाने के संदेश में लगेगी।') : L('This does not look right. It should be like name@bank.', 'यह सही नहीं लगती। name@bank जैसी होनी चाहिए।')} />
         <button className="btn" disabled={!okUpi || (name.trim() === d.shop.name && upi.trim() === d.shop.upi)}>{L('Save details', 'सेव करें')}</button>
       </form>
+      <StoreCard L={L} d={d} />
       <h2>{L('Payment reminders', 'पैसे की याद')}</h2>
-      <form onSubmit={(e) => { e.preventDefault(); const own = msg.trim() && msg.trim() !== stockText(d.lang) ? msg.trim() : undefined; act((x) => ({ ...x, shop: { ...x.shop, msg: own, pin: pin.trim() || undefined } }), L('Reminder saved', 'संदेश सेव हुआ')); if (!own) setMsg(stockText(d.lang)); }}>
+      <form onSubmit={(e) => { e.preventDefault(); const own = msg.trim() && msg.trim() !== stockText(d.lang) ? msg.trim() : undefined; act((x) => ({ ...x, shop: { ...x.shop, msg: own } }), L('Reminder saved', 'संदेश सेव हुआ')); if (!own) setMsg(stockText(d.lang)); }}>
         <label className="field"><span>{L('Your message', 'आपका संदेश')}</span><span className="box"><textarea rows={4} value={msg} onChange={(e) => setMsg(e.target.value)} /></span><small>{L('{name}, {amount} and {shop} are filled in for you.', '{name}, {amount} और {shop} अपने आप भरेंगे।')}</small></label>
         <blockquote>{remindText({ ...d, shop: { ...d.shop, msg } }, L('Ramesh', 'रमेश'), 450)}</blockquote>
-        {server.whatsapp ? <Text label={L('PIN for sending without pressing', 'अपने आप भेजने का पिन')} value={pin} onChange={setPin} type="password" hint={L('WhatsApp Business is connected. With the right PIN, due reminders go by themselves between 9 am and 8 pm while the app is open. They use the approved WhatsApp template, not the message above.', 'व्हाट्सऐप बिज़नेस जुड़ा है। सही पिन हो तो ऐप खुला रहने पर सुबह 9 से रात 8 के बीच संदेश अपने आप जाएंगे। उनमें ऊपर वाला नहीं, व्हाट्सऐप का मंज़ूर संदेश जाता है।')} />
+        {server.whatsapp || server.email ? <p className="hint">{L('Due reminders go by themselves between 9 am and 8 pm while the app is open. WhatsApp uses the wording Meta approved for you, not the message above.', 'ऐप खुला रहने पर सुबह 9 से रात 8 के बीच संदेश अपने आप जाते हैं। व्हाट्सऐप में मेटा का मंज़ूर संदेश जाता है, ऊपर वाला नहीं।')}</p>
           : <p className="hint">{L('The app tells you when a reminder is due and writes it. You press send in WhatsApp. WhatsApp allows sending without a press only from a WhatsApp Business account.', 'याद दिलाने का दिन ऐप बताता है और संदेश भी लिख देता है। व्हाट्सऐप में भेजना आप दबाते हैं। बिना दबाए भेजना सिर्फ़ व्हाट्सऐप बिज़नेस खाते से होता है।')}</p>}
         <button className="btn">{L('Save reminder', 'संदेश सेव करें')}</button>
       </form>
       <h2>{L('Backup', 'बैकअप')}</h2>
-      <p>{L('Your records stay on this phone only. Save a backup every week.', 'आपका हिसाब सिर्फ़ इसी फ़ोन में है। हर हफ्ते बैकअप लें।')}</p>
+      <p>{account ? L('Your records are on this phone and online. A backup file is an extra copy.', 'आपका हिसाब इस फ़ोन में और ऑनलाइन है। बैकअप एक और कॉपी है।') : L('Your records stay on this phone only. Save a backup every week.', 'आपका हिसाब सिर्फ़ इसी फ़ोन में है। हर हफ्ते बैकअप लें।')}</p>
       <div className="acts"><button className="btn plain" onClick={save}>{L('Save a backup', 'बैकअप लें')}</button><button className="btn plain" onClick={() => file.current?.click()}>{L('Bring back a backup', 'बैकअप वापस लाएं')}</button></div>
       <input ref={file} type="file" accept="application/json,.json" hidden onChange={async (e) => {
         const f = e.target.files?.[0]; e.target.value = '';
@@ -91,7 +92,7 @@ export function Settings() {
         try { const x: unknown = JSON.parse(await f.text()); if (!isData(x)) throw 0; setRestore(x); } catch { say(L('This is not a Ladi backup file.', 'यह लड़ी की बैकअप फ़ाइल नहीं है।')); }
       }} />
       <h2>{d.shop.sample ? L('Ready for your own shop?', 'अपनी दुकान शुरू करें?') : L('Start again', 'फिर से शुरू करें')}</h2>
-      <button className={'btn' + (d.shop.sample ? '' : ' plain')} onClick={() => setSure(true)}>{d.shop.sample ? L('Leave the sample shop', 'नमूना दुकान छोड़ें') : L('Erase this shop', 'यह दुकान मिटाएं')}</button>
+      {account ? <p>{L('Sign out above to open another store on this phone.', 'इस फ़ोन पर दूसरी दुकान खोलने के लिए ऊपर से लॉगआउट करें।')}</p> : <button className={'btn' + (d.shop.sample ? '' : ' plain')} onClick={() => setSure(true)}>{d.shop.sample ? L('Leave the sample shop', 'नमूना दुकान छोड़ें') : L('Erase this shop', 'यह दुकान मिटाएं')}</button>}
       <p className="hint"><a href="/credits.html">{L('Photo credits', 'तस्वीरें किसकी हैं')}</a></p>
       {sure && <Sheet title={d.shop.sample ? L('Leave the sample shop?', 'नमूना दुकान छोड़ें?') : L('Erase everything?', 'सब कुछ मिटाएं?')} onClose={() => setSure(false)}>
         <p>{d.shop.sample ? L('Sample sales and customers will be cleared, and you can set up your own shop.', 'नमूने की बिक्री और ग्राहक हट जाएंगे, और आप अपनी दुकान बना सकेंगे।') : L(`All stock, sales and khata of ${d.shop.name} will be erased from this phone. This cannot be undone without a backup.`, `${d.shop.name} का सारा माल, बिक्री और खाता इस फ़ोन से मिट जाएगा। बैकअप के बिना वापस नहीं आएगा।`)}</p>

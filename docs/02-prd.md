@@ -48,6 +48,19 @@ Replace the notebook for stock, daily sales and customer credit, and tell the ow
 | 16 | Backup | Save and restore a file |
 | 17 | Sample shop | A filled shop to try before starting your own |
 
+### Added on 25 December 2026
+
+| # | Feature | Done when |
+|---|---|---|
+| 18 | Store ID and password | A store opens on a second phone with its customers and stock |
+| 19 | Licences and control panel | The software owner can see, extend, stop and reset any store |
+| 20 | Barcode | A known pack goes on the bill in one scan; an unknown one opens a filled form |
+| 21 | Hands-free voice | Several goods can be added, removed and billed without touching the screen |
+| 22 | Delivery checklist | Ordered goods are ticked by voice, scan or hand; what did not come stays on the list |
+| 23 | Automatic expiry discount and coupons | Prices follow the owner's rules; a coupon works at billing |
+| 24 | Offers to all customers | One message by WhatsApp or email; people who said no are left out |
+| 25 | Payment QR in reminders | The customer sees the exact amount |
+
 ## 4. Where AI is used
 
 | Job | Method | Internet |
@@ -89,7 +102,7 @@ Customer asks for goods → tap pictures or speak → total → cash, UPI or kha
 |---|---|
 | Owner skips small sales, so stock drifts | One-tap stock correction |
 | Speech is misheard in a noisy shop | The bill is shown before saving; typing always works |
-| Phone is lost | Backup file now; cloud backup next |
+| Phone is lost | Sign in on another phone; a backup file is an extra copy |
 | A reminder goes to someone twice or too often | The day is saved before sending; one reminder per period; sample customers never get one |
-| Someone else sends from the shop's WhatsApp number | Sending needs the owner's PIN |
+| Someone else sends from the shop's WhatsApp number | Sending needs the store's login, a running licence, and only reaches its saved customers |
 | Bill photo contains private data | Sent only when the owner takes a photo; our server stores nothing |

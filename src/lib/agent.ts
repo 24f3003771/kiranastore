@@ -1,10 +1,12 @@
-import type { Data, Lang, Pay } from '../types';
+import type { Data, Lang, Pay, Shelf } from '../types';
+import { offerOn } from './predict';
+import { setOff } from './promo';
 import { answer } from './ask';
 import { parse } from './parse';
 import { balances, buyJobs, buyQty, dayTotals, daysLeft, expiryJobs, inHand, type Model } from './predict';
 import { owing } from './remind';
 import { receive, sell } from './shop';
-import { nameOf, rs, uid } from './util';
+import { addDays, dayKey, nameOf, rs, uid } from './util';
 
 /** What the munim can do. It only proposes; nothing is written until the owner taps the button. */
 export type Act =
@@ -16,7 +18,9 @@ export type Act =
   | { do: 'auto'; custs: string[]; days: number }
   | { do: 'remind'; custs: string[] }
   | { do: 'offer'; items: { pid: string; price: number; until: string }[] }
-  | { do: 'price'; pid: string; price: number };
+  | { do: 'price'; pid: string; price: number }
+  | { do: 'cut'; pids: string[]; pct: number }
+  | { do: 'coupon'; code: string; pct: number; shelf?: Shelf };
 export interface Line { pid: string; qty: number }
 export interface Reply { text: string; acts: Act[]; go?: string; lost?: boolean }
 
@@ -27,6 +31,8 @@ const PRICE = /\b(daam|dam|price|rate|bhav|bhaav)\b|दाम|भाव|रे�
 const PLAN = /kya kar(na|u|oo)|aaj ka kaam|kaam bata|what (should|do) i do|today'?s work|\bplan\b|क्या कर(ना|ूं|ूँ)|आज का काम|काम बता/;
 const HELLO = /^(hi|hello|hey|namaste|help|madad|नमस्ते|हेलो|मदद)[\s!?.]*$/;
 const ASKING = /\?|kitn|kaun|\bkya\b|\bwho\b|\bwhat\b|how much|which|कितन|कौन|क्या/;
+const COUPON = /coupon|cupon|kupan|कूपन/, TELL = /\b(bhej|bhejo|bata|batao|send|tell)\b|भेज|बता/;
+const SHELF: [Shelf, RegExp][] = [['snack', /biscuit|biskut|snack|namkeen|बिस्कुट|बिस्किट|नमकीन/], ['staple', /ration|anaj|राशन|अनाज/], ['dairy', /dairy|डेयरी/], ['drink', /cold ?drink|thanda|ठंडा|कोल्ड/], ['wash', /face ?wash|sabun|washing|cleaning|साबुन|सफाई|सफ़ाई/]];
 const ALL = /\b(sab|sabko|sabhi|sabka|all|everyone|everybody)\b|सब/;
 const NAMEWORDS = new Set('add new naya nayi customer grahak khata kholo khol number no phone mobile whatsapp ka ki ke ko hai save karo kar jodo jod do name naam and aur the for of is ग्राहक नया नई नंबर फोन फ़ोन मोबाइल व्हाट्सऐप का की के को है जोड़ो जोड़ें जोड़ सेव करो खाता नाम और'.split(' '));
 
@@ -42,7 +48,7 @@ export function plan(d: Data, m: Model, lang: Lang): Reply {
   const buy = buyJobs(d, m).filter((j) => !(j.p.id in d.list)), exp = expiryJobs(d, m), owe = owing(d, m.now).filter((o) => o.days > 15);
   const acts: Act[] = [];
   if (buy.length) acts.push({ do: 'order', lines: buy.map((j) => ({ pid: j.p.id, qty: j.qty })) });
-  const cut = exp.filter((j) => j.price !== null);
+  const cut = exp.filter((j) => j.price !== null && !offerOn(j.p, m.now));
   if (cut.length) acts.push({ do: 'offer', items: cut.map((j) => ({ pid: j.p.id, price: j.price!, until: j.batch.exp! })) });
   if (owe.length) acts.push({ do: 'remind', custs: owe.map((o) => o.c.id) });
   const dead = exp.filter((j) => j.days < 0).map((j) => nameOf(j.p, lang));
@@ -81,6 +87,17 @@ function one(t: string, d: Data, m: Model, lang: Lang): Reply {
   if (HELLO.test(s)) return { text: L('Namaste! Tell me a sale, new stock, a payment or a customer\'s number, or ask what to do today.', 'नमस्ते! बिक्री, नया माल, पैसे या ग्राहक का नंबर बताइए, या पूछिए कि आज क्या करना है।'), acts: [] };
 
   const said = parse(t, d.products, d.customers);
+  const pct = Number(/(\d{1,2})\s*(%|percent|pratishat|fisdi|प्रतिशत|परसेंट|फीसदी|फ़ीसदी)/.exec(s)?.[1] ?? 0), shelf = SHELF.find(([, r]) => r.test(s))?.[0];
+  if (COUPON.test(s) && !ASKING.test(s)) {
+    if (!pct) return { text: L('How much off? Say it like "make coupon SAVE10 for 10%".', 'कितनी छूट? ऐसे बोलें: "10% का कूपन SAVE10 बनाओ"।'), acts: [], go: 'offers' };
+    const code = t.match(/\b[A-Za-z]+\d+\b/)?.[0].toUpperCase() ?? `SAVE${pct}`;
+    return d.coupons?.some((c) => c.code === code) ? { text: L(`Coupon ${code} already exists.`, `कूपन ${code} पहले से है।`), acts: [], go: 'offers' } : { text: '', acts: [{ do: 'coupon', code, pct, shelf }] };
+  }
+  if (TELL.test(s) && OFFER.test(s)) return { text: L('Your offer message is ready. Press Tell customers.', 'ऑफर का संदेश तैयार है। "ग्राहकों को बताएं" दबाएं।'), acts: [], go: 'offers' };
+  if (pct && !ASKING.test(s)) {
+    const pids = said.lines.length ? said.lines.map((l) => l.pid) : shelf ? d.products.filter((p) => p.shelf === shelf).map((p) => p.id) : [];
+    if (pids.length) return { text: '', acts: [{ do: 'cut', pids, pct }] };
+  }
   if (OFFER.test(s) && !ASKING.test(s)) {
     const items = expiryJobs(d, m).filter((j) => j.price !== null && (!said.lines.length || said.lines.some((l) => l.pid === j.p.id)));
     if (items.length) return { text: '', acts: [{ do: 'offer', items: items.map((j) => ({ pid: j.p.id, price: j.price!, until: j.batch.exp! })) }] };
@@ -167,6 +184,8 @@ export function apply(d: Data, a: Act, now: number, pay?: Pay): Data {
     }
     case 'auto': return { ...d, customers: d.customers.map((c) => (a.custs.includes(c.id) ? { ...c, auto: a.days } : c)) };
     case 'offer': return { ...d, products: d.products.map((p) => { const o = a.items.find((i) => i.pid === p.id); return o ? { ...p, offer: { price: o.price, until: o.until } } : p; }) };
+    case 'cut': return setOff(d, a.pids, a.pct, now);
+    case 'coupon': return { ...d, coupons: [...(d.coupons ?? []), { id: uid(), code: a.code, pct: a.pct, shelf: a.shelf, until: dayKey(addDays(now, 30)) }] };
     case 'price': return { ...d, products: d.products.map((p) => (p.id === a.pid ? { ...p, price: a.price } : p)) };
     case 'remind': return d;
   }
@@ -213,6 +232,8 @@ export function checkActs(raw: unknown, d: Data, m: Model): Act[] {
         const items = expiryJobs(d, m).filter((j) => j.price !== null && (!ids.size || ids.has(j.p.id))).map((j) => ({ pid: j.p.id, price: j.price!, until: j.batch.exp! }));
         return items.length ? [{ do: 'offer', items }] : [];
       }
+      case 'discount': { const pids = lines.map((l) => l.pid); return pids.length && amount > 0 && amount <= 90 ? [{ do: 'cut', pids, pct: Math.round(amount) }] : []; }
+      case 'coupon': { const code = String(x.newName ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 14); return code.length > 2 && amount > 0 && amount <= 90 && !d.coupons?.some((k) => k.code === code) ? [{ do: 'coupon', code, pct: Math.round(amount) }] : []; }
       case 'price': return lines.length && amount > 0 && amount < 1e6 ? [{ do: 'price', pid: lines[0].pid, price: amount }] : [];
       default: return [];
     }

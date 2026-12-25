@@ -6,9 +6,13 @@ import { handle } from './server/read-bill.js';
 // @ts-ignore
 import { handleAgent } from './server/agent.js';
 // @ts-ignore
-import { handleRemind } from './server/remind.js';
+import { handleStore } from './server/store.js';
+// @ts-ignore
+import { limitAI } from './server/db.js';
+// @ts-ignore
+import { context } from './server/http.js';
 
-const routes = { '/api/read-bill': handle, '/api/agent': handleAgent, '/api/remind': handleRemind };
+const routes = { '/api/read-bill': limitAI(handle), '/api/agent': limitAI(handleAgent), '/api/store': handleStore };
 
 const api: Connect.NextHandleFunction = (req, res, next) => {
   const run = routes[(req.url ?? '').split('?')[0] as keyof typeof routes];
@@ -22,8 +26,9 @@ const api: Connect.NextHandleFunction = (req, res, next) => {
   req.on('end', async () => {
     let body = null;
     try { body = !tooBig && raw ? JSON.parse(raw) : null; } catch { /* handled as a bad image */ }
-    const out = await run(req.method, body);
+    const out = await run(req.method, body, context(req));
     res.statusCode = out.status;
+    if (out.cookie) res.setHeader('set-cookie', out.cookie);
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify(out.body));
   });

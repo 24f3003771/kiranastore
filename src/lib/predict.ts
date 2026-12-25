@@ -1,4 +1,4 @@
-import type { Batch, Data, Product, Sale } from '../types';
+import type { AutoOff, Batch, Data, Product, Sale } from '../types';
 import { DAY, addDays, dayKey, daysBetween, fromKey, r3, startOfDay } from './util';
 
 const WINDOW = 28;
@@ -6,6 +6,8 @@ export const MIN_HISTORY = 5;
 
 export const expired = (b: Batch, now: number) => !!b.exp && fromKey(b.exp) < startOfDay(now);
 export const inHand = (p: Product, now: number) => r3(p.batches.reduce((s, b) => s + (expired(b, now) ? 0 : b.qty), 0));
+export const plainAuto: AutoOff = { on: false, tiers: [{ days: 30, pct: 10 }, { days: 15, pct: 20 }, { days: 7, pct: 30 }] };
+export const offerOn = (p: Product, now: number) => !!p.offer && fromKey(p.offer.until) >= startOfDay(now);
 export const priceOf = (p: Product, now: number) =>
   p.offer && fromKey(p.offer.until) >= startOfDay(now) ? p.offer.price : p.price;
 
@@ -113,7 +115,8 @@ export function buyJobs(d: Data, m: Model): Extract<Job, { kind: 'buy' }>[] {
 }
 
 export function expiryJobs(d: Data, m: Model): Extract<Job, { kind: 'expiry' }>[] {
-  const out: Extract<Job, { kind: 'expiry' }>[] = [];
+  const out: Extract<Job, { kind: 'expiry' }>[] = [], rule = d.shop.auto ?? plainAuto;
+  const tiers = [...rule.tiers].sort((a, b) => a.days - b.days), far = Math.max(15, ...tiers.map((t) => t.days));
   for (const p of d.products) {
     let ahead = 0; // stock that will be sold before this batch
     for (const b of fefo(p.batches)) {
@@ -124,13 +127,13 @@ export function expiryJobs(d: Data, m: Model): Extract<Job, { kind: 'expiry' }>[
         continue;
       }
       // Without sales to go by, only say so when the date is really close.
-      if (days <= (m.days < MIN_HISTORY ? 3 : 15)) {
+      if (days <= (m.days < MIN_HISTORY ? (p.keep ? 3 : far) : far)) {
         const sold = m.days < MIN_HISTORY ? 0 : expectOver(m, p.id, days);
         const raw = Math.min(b.qty, ahead + b.qty - sold);
         const left = p.unit === 'pc' ? Math.round(raw) : r3(raw);
         if (left >= (p.unit === 'pc' ? 1 : 0.5)) {
-          const cut = days <= 3 ? 0.7 : days <= 7 ? 0.8 : 0.9;
-          const price = Math.max(Math.ceil(p.cost), Math.round(p.price * cut));
+          const cut = 1 - (tiers.find((t) => days <= t.days)?.pct ?? 0) / 100;
+          const price = Math.max(rule.loss ? 1 : Math.ceil(p.cost), Math.round(p.price * cut));
           out.push({ kind: 'expiry', id: 'exp:' + b.id, p, batch: b, days, left, price: price < p.price ? price : null });
         }
       }

@@ -5,11 +5,15 @@ import { findProduct } from '../lib/parse';
 import { buyJobs, buyQty, cover, daysLeft, expired, expiryJobs, fefo, inHand } from '../lib/predict';
 import { receive, setStock } from '../lib/shop';
 import { addDays, dateText, dayKey, daysBetween, fromKey, nameOf, qtyText, r3, rs, rsExact, uid, unitText } from '../lib/util';
-import { askMunim, back, go, useStore, type Unmatched } from '../store';
+import { back, go, useStore, type Unmatched } from '../store';
 import type { Product, Shelf, Unit } from '../types';
 import { Icon, Pic, stockPhoto } from '../ui/Art';
 import { Num, PickProduct, Search, Sheet, Text, Top, matches, productWords } from '../ui/kit';
 import { waLink } from '../lib/remind';
+import { offerOn } from '../lib/predict';
+import { CodeReader } from '../ui/Scan';
+import { VoiceBar } from '../ui/Voice';
+import { CutSheet } from './Offers';
 
 export function Stock() {
   const { d, m, now, lang, L } = useShop();
@@ -50,7 +54,7 @@ export function Item({ id }: { id: string }) {
   const act = useStore((s) => s.act);
   const p = d.products.find((x) => x.id === id);
   const [count, setCount] = useState<number | null>(p?.counted ? inHand(p, now) : null);
-  const [edit, setEdit] = useState(false);
+  const [edit, setEdit] = useState(false), [cut, setCut] = useState(false);
   const have = p ? inHand(p, now) : 0;
   useEffect(() => { setCount(p?.counted ? have : null); }, [have, p?.counted]);
   if (!p) return <div className="page"><Top title={L('Not found', 'नहीं मिला')} to="stock" /><p className="none">{L('This item was removed.', 'यह सामान हटा दिया गया है।')}</p></div>;
@@ -64,9 +68,11 @@ export function Item({ id }: { id: string }) {
         <p className="huge">{have > 0 ? L(`${qtyText(have, p.unit, lang)} left`, `${qtyText(have, p.unit, lang)} बचा`) : p.counted ? L('Finished', 'खत्म') : L('Stock not entered', 'माल नहीं लिखा')}</p>
         <p>{n === null ? L('Not enough sales yet to predict.', 'अंदाज़े के लिए अभी बिक्री कम है।') : L(`Sells about ${qtyText(Math.max(0.1, Math.round(rate * 10) / 10), p.unit, lang)} a day.${have > 0 ? ` Enough for ${n === 0 ? 'today only' : n >= 30 ? 'a month' : n + (n === 1 ? ' day' : ' days')}.` : ''}`, `रोज़ लगभग ${qtyText(Math.max(0.1, Math.round(rate * 10) / 10), p.unit, lang)} बिकता है।${have > 0 ? (n === 0 ? ' सिर्फ़ आज चलेगा।' : n >= 30 ? ' महीने भर चलेगा।' : ` ${n} दिन चलेगा।`) : ''}`)}</p>
         <p>{L(`Sell ${rsExact(p.price)}, cost ${rsExact(p.cost)}`, `बिक्री ${rsExact(p.price)}, खरीद ${rsExact(p.cost)}`)}</p>
-        {p.offer && fromKey(p.offer.until) >= fromKey(dayKey(now)) && <p><mark>{L(`Offer ${rsExact(p.offer.price)} until ${dateText(fromKey(p.offer.until), lang)}`, `${dateText(fromKey(p.offer.until), lang)} तक ${rsExact(p.offer.price)}`)}</mark> <button className="link" onClick={() => act(swap((x) => ({ ...x, offer: undefined })), L('Offer ended', 'छूट बंद'))}>{L('End offer', 'छूट बंद करें')}</button></p>}
+        {p.offer && fromKey(p.offer.until) >= fromKey(dayKey(now)) && <p><mark>{L(`Offer ${rsExact(p.offer.price)} until ${dateText(fromKey(p.offer.until), lang)}`, `${dateText(fromKey(p.offer.until), lang)} तक ${rsExact(p.offer.price)}`)}</mark> {p.offer.auto && L('Automatic', 'अपने आप')}</p>}
       </div></div>
       {low && !(id in d.list) && <button className="btn neel" onClick={() => act((x) => ({ ...x, list: { ...x.list, [id]: buyQty(m, p) } }), L(`${name} is on the buying list`, `${name} सूची में जुड़ा`))}>{L(`Put ${qtyText(buyQty(m, p), p.unit, lang)} on buying list`, `${qtyText(buyQty(m, p), p.unit, lang)} सूची में डालें`)}</button>}
+      <button className="btn plain" onClick={() => setCut(true)}>{offerOn(p, now) ? L('Change discount', 'छूट बदलें') : L('Give a discount', 'छूट लगाएं')}</button>
+      {cut && <CutSheet p={p} onClose={() => setCut(false)} />}
       <h2>{L('Counted the shelf?', 'गिनकर देखा?')}</h2>
       <form className="inline" onSubmit={(e) => { e.preventDefault(); if (count !== null) act(swap((x) => setStock(x, count, Date.now())), L(`${name} set to ${qtyText(count, p.unit, lang)}`, `${name} अब ${qtyText(count, p.unit, lang)}`)); }}>
         <Num label={L('Right quantity', 'सही मात्रा')} value={count} onChange={setCount} suffix={unitText(p.unit, lang)} /><button className="btn" disabled={count === null || (p.counted && count === have)}>{L('Correct it', 'ठीक करें')}</button>
@@ -96,14 +102,16 @@ export function ItemForm({ start, onClose, onSaved, onRemove }: { start?: Partia
   const [unit, setUnit] = useState<Unit>(start?.unit ?? 'pc');
   const [shelf, setShelf] = useState<Shelf>(start?.shelf ?? 'other');
   const [photo, setPhoto] = useState(start?.photo);
+  const [code, setCode] = useState(start?.codes?.[0] ?? ''), [scan, setScan] = useState(false);
+  const codes = [...new Set([code.replace(/\s/g, ''), ...(start?.codes?.slice(1) ?? [])])].filter(Boolean);
   const cam = useRef<HTMLInputElement>(null);
   const known = old ? null : findProduct(starter, name);
   const shown = photo ?? (old ? stockPhoto(old.id) : known && stockPhoto(known)) ?? null;
   const save = () => {
     const id = old?.id ?? 'p' + uid(), n = name.trim();
     const p: Product = old
-      ? { ...old, [lang]: n, aka: old.aka, price: price!, cost: cost ?? price!, unit, shelf, photo }
-      : { id, en: n, hi: n, aka: [], unit, price: price!, cost: cost ?? price!, art: plainPack, photo: shown ?? undefined, shelf, lot: unit === 'pc' ? 6 : 5, min: 3, batches: [] };
+      ? { ...old, [lang]: n, aka: old.aka, price: price!, cost: cost ?? price!, unit, shelf, photo, codes }
+      : { id, en: n, hi: n, aka: [], unit, price: price!, cost: cost ?? price!, art: plainPack, photo: shown ?? undefined, shelf, lot: unit === 'pc' ? 6 : 5, min: 3, codes, batches: [] };
     act((x) => ({ ...x, products: old ? x.products.map((y) => (y.id === id ? p : y)) : [...x.products, p] }), L(`${n} saved`, `${n} सेव हुआ`));
     onSaved(id);
   };
@@ -114,12 +122,14 @@ export function ItemForm({ start, onClose, onSaved, onRemove }: { start?: Partia
         <div className="two"><Num label={L('Selling price', 'बिक्री दाम')} prefix="₹" value={price} onChange={setPrice} /><Num label={L('Your cost', 'आपकी खरीद')} prefix="₹" value={cost} onChange={setCost} /></div>
         <fieldset><legend>{L('Sold by', 'कैसे बिकता है')}</legend><div className="tabs">{(['pc', 'kg', 'l'] as Unit[]).map((u) => <button type="button" key={u} aria-pressed={unit === u} onClick={() => setUnit(u)}>{u === 'pc' ? L('Pack', 'पैकेट') : u === 'kg' ? L('Kilo', 'किलो') : L('Litre', 'लीटर')}</button>)}</div></fieldset>
         <label className="field"><span>{L('Shelf', 'शेल्फ़')}</span><span className="box"><select value={shelf} onChange={(e) => setShelf(e.target.value as Shelf)}>{shelves.map((s) => <option key={s.id} value={s.id}>{nameOf(s, lang)}</option>)}</select></span></label>
+        <div className="inline"><Text label={L('Barcode', 'बारकोड')} value={code} onChange={setCode} placeholder="8901234567890" /><button type="button" className="btn plain" onClick={() => setScan(true)}><Icon.scan />{L('Scan', 'स्कैन')}</button></div>
         <fieldset><legend>{L('Picture', 'तस्वीर')}</legend><div className="ownphoto">{shown && <img src={shown} alt="" />}<button type="button" className="btn plain" onClick={() => cam.current?.click()}><Icon.camera />{shown ? L('Use my own photo', 'अपनी फ़ोटो लगाएं') : L('Take a photo of it', 'इसकी फ़ोटो खींचें')}</button>{photo && (!old || photo !== start?.photo || stockPhoto(old.id)) && <button type="button" className="link" onClick={() => setPhoto(undefined)}>{L('Remove', 'हटाएं')}</button>}
           <input ref={cam} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { setPhoto(await shrink(f, 320, true)); } catch { useStore.getState().say(L('This photo could not be opened.', 'यह फ़ोटो नहीं खुली।')); } }} /></div>
           <details className="choose"><summary>{L('Choose from photos', 'तैयार फ़ोटो में से चुनें')}</summary><div className="looks">{starter.map((g) => { const u = stockPhoto(g.id)!; return <button type="button" key={g.id} aria-label={nameOf(g, lang)} aria-pressed={shown === u} onClick={() => setPhoto(u)}><img src={u} alt="" width={52} height={52} loading="lazy" /></button>; })}</div></details></fieldset>
         <button className="btn" disabled={!name.trim() || !price}>{L('Save item', 'सामान सेव करें')}</button>
         {onRemove && <button type="button" className="link red wide" onClick={onRemove}>{L('Remove from shop', 'दुकान से हटाएं')}</button>}
       </form>
+      {scan && <Sheet title={L('Scan the barcode', 'बारकोड स्कैन करें')} onClose={() => setScan(false)}><CodeReader onCode={(c) => { setCode(c); setScan(false); }} /></Sheet>}
     </Sheet>
   );
 }
@@ -128,7 +138,7 @@ export function ItemForm({ start, onClose, onSaved, onRemove }: { start?: Partia
 export const freshDate = (p: Product) => (p.keep ? dayKey(addDays(Date.now(), p.keep)) : undefined);
 
 /** Shrink the photo on the phone before it is sent */
-async function shrink(f: File, max = 1600, square = false) {
+export async function shrink(f: Blob, max = 1600, square = false) {
   const img = await createImageBitmap(f);
   const c = document.createElement('canvas');
   if (square) {
@@ -183,12 +193,14 @@ export function Receive() {
     if (file.current) file.current.value = '';
   };
 
+  const here = draft.filter((l) => l.want === undefined || l.ok), waiting = draft.length - here.length;
   return (
     <div className="page">
       <Top title={L('Stock came in', 'माल आया')} to="stock" />
       <div className="ways">
         <button onClick={() => setPick('add')}><Icon.stock />{L('Choose goods', 'सामान चुनें')}</button>
-        <button onClick={() => askMunim(true)}><Icon.mic />{L('Say it: "24 Maggi came"', 'बोलें: "24 मैगी आया"')}</button>
+        <button onClick={() => useStore.setState({ scan: 'receive' })}><Icon.scan />{L('Scan barcodes', 'बारकोड स्कैन करें')}</button>
+        <VoiceBar mode="receive" big />
         {canRead && <button disabled={busy} onClick={() => file.current?.click()}><Icon.camera />{busy ? L('Reading the bill', 'बिल पढ़ रहे हैं') : L('Photo of the bill', 'बिल की फ़ोटो')}</button>}
         <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={(e) => read(e.target.files?.[0])} />
       </div>
@@ -199,20 +211,21 @@ export function Receive() {
           <button className="link" onClick={() => set((s) => ({ unmatched: s.unmatched.filter((y) => y.key !== u.key) }))}>{L('Skip', 'छोड़ें')}</button></li>
       ))}</ul></>}
       {draft.length > 0 ? <>
+        {waiting > 0 && <p className="note" role="status">{L(`${here.length} of ${draft.length} ticked. Scan, speak or tick what has come.`, `${draft.length} में से ${here.length} मिले। स्कैन करें, बोलें या निशान लगाएं।`)} <button className="link" onClick={() => set((s) => ({ draft: s.draft.map((x) => ({ ...x, ok: true })) }))}>{L('Tick all', 'सब पर निशान')}</button></p>}
         <ul className="rows came">{draft.map((l) => {
           const p = d.products.find((x) => x.id === l.pid);
           if (!p) return null;
-          return <li key={l.key}><Pic p={p} size={50} /><div className="grow"><b>{nameOf(p, lang)}</b><div className="three">
+          return <li key={l.key} className={l.want !== undefined && !l.ok ? 'wait' : ''}><button className="tickbox" aria-pressed={l.want === undefined || !!l.ok} aria-label={L(`${p.en} has come`, `${p.hi} आ गया`)} onClick={() => l.want !== undefined && put(l.key, { ok: !l.ok })}><Icon.tick /></button><Pic p={p} size={50} /><div className="grow"><b>{nameOf(p, lang)}</b>{l.want !== undefined && l.ok && l.qty !== l.want && <small className="red">{L(`Ordered ${qtyText(l.want, p.unit, lang)}`, `${qtyText(l.want, p.unit, lang)} मंगाया था`)}</small>}<div className="three">
             <Num label={unitText(p.unit, lang)} value={l.qty || null} onChange={(v) => put(l.key, { qty: v ?? 0 })} />
             <Num label={L('Cost of one', 'एक की खरीद')} prefix="₹" value={l.cost ?? p.cost} onChange={(v) => put(l.key, { cost: v ?? undefined })} />
             <label className="field"><span>{L('Expiry', 'तारीख')}</span><span className="box"><input type="date" value={l.exp ?? ''} onChange={(e) => put(l.key, { exp: e.target.value })} /></span></label>
           </div></div><button className="ic" aria-label={L(`Remove ${p.en}`, `${p.hi} हटाएं`)} onClick={() => set((s) => ({ draft: s.draft.filter((x) => x.key !== l.key) }))}><Icon.close /></button></li>;
         })}</ul>
         <p className="hint">{L('Expiry can stay empty for goods that do not spoil.', 'जो खराब नहीं होता, उसकी तारीख खाली छोड़ सकते हैं।')}</p>
-        <div className="dock"><button className="btn" disabled={!draft.some((l) => l.qty > 0)} onClick={() => {
-          act((x) => receive(x, draft), L(`${draft.length} ${draft.length === 1 ? 'item' : 'items'} added to stock`, `${draft.length} सामान स्टॉक में जुड़े`), { draft: [] });
+        <div className="dock"><button className="btn" disabled={!here.some((l) => l.qty > 0)} onClick={() => {
+          act((x) => receive(x, here), L(`${here.length} ${here.length === 1 ? 'item' : 'items'} added to stock`, `${here.length} सामान स्टॉक में जुड़े`), { draft: [] });
           if (!unmatched.length) go('stock');
-        }}>{L('Add to stock', 'स्टॉक में जोड़ें')}</button></div>
+        }}>{waiting ? L(`Add ${here.length} to stock, ${waiting} did not come`, `${here.length} स्टॉक में जोड़ें, ${waiting} नहीं आए`) : L('Add to stock', 'स्टॉक में जोड़ें')}</button></div>
       </> : !unmatched.length && <p className="none">{L('Add what the supplier brought, or what is on your shelf now.', 'जो सप्लायर लाया, या अभी शेल्फ़ पर जो है, उसे जोड़ें।')}</p>}
       {pick === 'add' ? <PickProduct chosen={new Set(draft.map((l) => l.pid))} onClose={() => setPick(null)}
         onPick={(p) => (draft.some((l) => l.pid === p.id) ? set((s) => ({ draft: s.draft.filter((l) => l.pid !== p.id) })) : addLine(p))} />
@@ -241,7 +254,7 @@ export function BuyList() {
         ))}</ul>
         <div className="total"><span>{L('Carry about', 'लगभग लगेंगे')}</span><b>{rs(cost)}</b></div>
         <a className="btn" target="_blank" rel="noreferrer" href={waLink(text)}>{L('Send list on WhatsApp', 'सूची व्हाट्सऐप पर भेजें')}</a>
-        <button className="btn plain" onClick={() => { useStore.setState((s) => ({ draft: [...s.draft, ...rows.filter((r) => !s.draft.some((x) => x.pid === r.p.id)).map((r) => ({ key: uid(), pid: r.p.id, qty: r.qty, exp: freshDate(r.p) }))] })); go('receive'); }}>{L('These goods have come', 'यह माल आ गया')}</button>
+        <button className="btn plain" onClick={() => { useStore.setState((s) => ({ draft: [...s.draft, ...rows.filter((r) => !s.draft.some((x) => x.pid === r.p.id)).map((r) => ({ key: uid(), pid: r.p.id, qty: r.qty, want: r.qty, ok: false, exp: freshDate(r.p) }))] })); go('receive'); }}>{L('Check what has come', 'आया माल मिलाएं')}</button>
       </> : <p className="none">{L('The list is empty.', 'सूची खाली है।')}</p>}
       {more.length > 0 && <><div className="head"><h2>{L('Running out', 'खत्म हो रहा है')}</h2><button className="link" onClick={() => act((x) => ({ ...x, list: { ...x.list, ...Object.fromEntries(more.map((j) => [j.p.id, j.qty])) } }), L(`${more.length} items added`, `${more.length} सामान जोड़े`))}>{L('Add all', 'सब जोड़ें')}</button></div>
         <ul className="rows">{more.map((j) => <li key={j.p.id}><Pic p={j.p} size={48} /><div className="grow"><b>{nameOf(j.p, lang)}</b><small>{L(`${qtyText(inHand(j.p, now), j.p.unit, lang)} left, buy ${qtyText(j.qty, j.p.unit, lang)}`, `${qtyText(inHand(j.p, now), j.p.unit, lang)} बचा, ${qtyText(j.qty, j.p.unit, lang)} मंगाएं`)}</small></div><button className="link" onClick={() => put(j.p.id, j.qty)}>{L('Add', 'जोड़ें')}</button></li>)}</ul></>}

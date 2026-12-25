@@ -79,3 +79,6 @@ export const shelves: { id: Shelf; en: string; hi: string }[] = [
 
 /** Each aisle has its own colour, used behind its goods everywhere */
 export const aisle: Record<Shelf, string> = { snack: '#FFDFA6', staple: '#EFDDB8', dairy: '#C9E3F6', drink: '#F9CDBB', wash: '#D3D7F7', other: '#D5E6BA' };
+
+/** Barcodes printed on the starter goods */
+export const starterCodes: Record<string, string> = {'8901725125349':'haldi', '8904209304087':'mirch', '8901786100507':'masala', '8901058007169':'coffee', '8901262260121':'milk', '8901262180016':'paneer', '8906007280037':'refined', '8904043901015':'salt', '8901052005086':'tea', '8906017290033':'water', '7622202334009':'choco', '8901491000789':'lays', '8909106026346':'surf', '8908014814151':'pav', '8901719119286':'toffee', '0892786132521':'toor', '8904083505549':'moong', '8901063325753':'rusk', '8906039390100':'besan', '8901491001168':'kurkure', '8901030535697':'vim', '9909404862027':'mustard', '8901088150729':'hairoil', '8909106072534':'shampoo', '8904043926629':'chana', '8941102314447':'rin', '8901262010016':'butter', '8901262202220':'curd', '8904004400694':'namkeen', '6001087361316':'soap', '8901314765352':'paste', '0690225101103':'rice', '8901262030151':'ghee', '8901063338838':'bread', '8901719125478':'parle', '8901063092853':'goodday', '8901058000290':'maggi', '8902579103170':'juice', '8901764042805':'cola'};

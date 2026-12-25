@@ -31,11 +31,25 @@ It also sells loose goods by weight or rupees, shows a UPI QR with the amount, c
 ## Where the AI is
 
 - **Understanding speech and typing.** The browser turns speech into text. Ladi's own parser (`src/lib/parse.ts`) understands Hindi, English and mixed sentences, on the phone.
+- **Hands-free counter.** Press the mic in Billing and keep talking: goods go on the bill as you say them, in Hindi, English or both ("do kilo chini aur teen Maggi", "Maggi hatao", "bill"). It weighs the browser's five best guesses against the shop's own goods. The same mic ticks off a delivery.
+- **Automatic expiry discount.** Finds goods that will not sell before their date and cuts the price by your 30, 15 and 7 day rules, never below cost unless you allow it (`src/lib/promo.ts`).
 - **Munim, the shop's helper.** Tell it what you want in your own words: bills, new stock, payments, new customers, reminders, prices, offers and buying (`src/lib/agent.ts`). It prepares each job; nothing is saved until the owner presses the button, and every job can be undone. It works on the phone without a key. With a key, sentences it does not understand go to an online model, whose answer is checked against the shop's own records.
 - **Prediction.** Daily rate, weekday pattern, run-out day and expiry risk (`src/lib/predict.ts`), on the phone. The reason is always shown.
 - **Reading bills.** A vision model turns a photo of a wholesaler's bill into stock lines, which the owner checks before saving. This needs a key.
 
 To turn on bill photos and the online munim, copy `.env.example` to `.env` and add a Gemini key (has a free tier) or an Anthropic key. Google may use free-tier content to improve its products.
+
+## Everything else in the box
+
+- **Stores and licences.** Create a store and get a Store ID and password. Records are saved online and open on any phone. Each store has a 30 day trial, extended with a licence key.
+- **Control panel** at `/#/admin`: all stores, licence dates, stop or start a store, new passwords, licence keys, messages sent. "See it with demo stores" opens it without a login, with made-up stores and the buttons off.
+- **Barcodes.** Scan with the camera or a USB scanner to bill or to receive. An unknown barcode is looked up in Open Food Facts, which fills in the name and photo.
+- **Offers and coupons.** Discount on any item, coupons for the whole bill or one shelf, and one message to every customer by WhatsApp or email.
+- **Payment link and QR.** Every reminder carries a link that opens a UPI QR with the exact amount.
+
+## Backend
+
+Neon Postgres holds `stores`, `customers`, `sessions`, `licenses`, `messages` and `usage` (`server/schema.sql`). The API is `api/store.js`, `api/agent.js` and `api/read-bill.js`. Passwords are salted with scrypt, sessions are HttpOnly cookies stored as hashes, sign-in locks after 8 wrong tries, and messages can only go to customers saved in that store.
 
 ## Put it online
 
@@ -45,20 +59,24 @@ To host your own copy: It is ready for Vercel: import the folder, keep the Vite 
 
 Anyone with the link can use the AI on your key, so set a spending limit.
 
-## Reminders that send themselves
+## Keys
 
-Without any setup, the app says which reminders are due and writes them; the owner presses send in WhatsApp. WhatsApp allows sending without a press only through its Business Platform. To connect it:
+Everything works without these except the row's own feature.
 
-1. In Meta's developer site, set up WhatsApp and get a phone number ID and a permanent token.
-2. Create a template named `khata_reminder` with three values, in English (`en`) and Hindi (`hi`). For example: "Namaste {{1}}, this is {{2}}. {{3}} is pending on your khata." Wait for approval.
-3. Set `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE` and a `REMIND_PIN` you make up, then deploy again.
-4. Type the same PIN in the app under Settings.
+| Key | Turns on | Where from |
+|---|---|---|
+| `DATABASE_URL` | Store login, online records, control panel | Neon |
+| `ADMIN_PASSWORD` | The real control panel | Make one up |
+| `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` | Bill photos, free-form questions | Google AI Studio (free tier) or Anthropic |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Reminders and offers by email, all at once | Resend. Needs a domain you own |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID` | WhatsApp to all customers without pressing send | Meta WhatsApp Business Platform. Meta charges per message |
 
-Due reminders then go out between 9 am and 8 pm while the app is open on the owner's phone. Meta charges for these messages. This path has been tested against a stand-in, not a real WhatsApp Business account.
+WhatsApp needs two templates approved by Meta, in English (`en`) and Hindi (`hi`), each with three values: `khata_reminder` (customer, shop, amount) and `shop_offer` (customer, shop, offer). Without the WhatsApp keys, the app writes each message and the owner presses send. Automatic reminders go out between 9 am and 8 pm while the app is open. Email and WhatsApp sending have not been tried with real accounts.
 
 ## Known limits
 
-- Records live on one phone. There is no cloud sync; use the backup file.
+- With a store account, records are saved online. If two phones sell at the same moment, both sets of sales are kept, but a change to the same item or customer keeps the later phone's version, and a bill cancelled on one phone can come back from the other.
+- Voice was tested with a stand-in microphone, not in a noisy shop.
 - Speech needs Chrome or another browser that supports it, and usually the internet. Typing always works.
 - The app cannot see UPI payments. The owner confirms them.
 - Starter prices are examples.
@@ -66,13 +84,13 @@ Due reminders then go out between 9 am and 8 pm while the app is open on the own
 
 ## Three-minute demo
 
-1. Open the sample shop. Tap the yellow strip: the munim has today's jobs ready. Approve the buying list.
-2. Under Expiring soon, tap Put on offer. Read the reason and set the lower price. The offer price now shows in Billing.
-3. Press the mic and tell the munim: "do kilo chini aur ek Parle-G Ramesh ke khate mein". Write it on khata.
-4. Ask: "aaj kitna bika?"
-5. Open the buying list, add all, and send it on WhatsApp.
-6. In Khata, add a customer with a number and an old balance, then send the reminders that are due.
-7. Switch to Hindi, turn on flight mode and make another sale.
+1. Open the demo shop, no login. Home shows what is running out, expiring and owed.
+2. Billing: scan a Maggi packet, then press the mic and say "do kilo chini aur teen Parle-G". Take cash.
+3. Offers: show the automatic expiry discounts. Make coupon DIWALI10 and press Tell customers.
+4. Stock, Buying list, Add all, Check what has come: speak or scan and watch the ticks.
+5. Khata: send a reminder and open its payment link to show the QR with the amount.
+6. Munim: "biscuit par 10% discount", "aaj kya karna hai".
+7. Settings, leave the demo, Create store: show the Store ID. Then open the control panel.
 
 ## Documents
 

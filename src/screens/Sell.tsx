@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import qrcode from 'qrcode-generator';
 import { useRoute, useShop } from '../ctx';
 import { aisle, shelves } from '../lib/catalog';
 import { inHand, priceOf } from '../lib/predict';
-import { cartTotal, lineAmount, sell } from '../lib/shop';
+import { qrSvg } from '../lib/pay';
+import { cartTotal, couponOff, lineAmount, sell } from '../lib/shop';
 import { nameOf, qtyText, r3, rs, rsExact, uid } from '../lib/util';
 import { noCart, useStore } from '../store';
 import type { Customer, Pay, Product } from '../types';
 import { Icon, Pic } from '../ui/Art';
+import { VoiceBar } from '../ui/Voice';
 import { Num, PickCustomer, Search, Sheet, Text, matches, productWords } from '../ui/kit';
 
 const all = [{ id: 'best', en: 'Top sellers', hi: 'ज़्यादा बिकने वाला' }, ...shelves];
@@ -27,7 +28,7 @@ export function Sell() {
   return (
     <div className="sell">
       <h1 className="sr">{L('New bill', 'नया बिल')}</h1>
-      <div className="searchbar"><Search value={q} onChange={setQ} label={L('Search item', 'सामान खोजें')} auto={arg === 'search'} /></div>
+      <div className="searchbar"><Search value={q} onChange={setQ} label={L('Search item', 'सामान खोजें')} auto={arg === 'search'} /><button className="round scanbtn" onClick={() => useStore.setState({ scan: 'sell' })} aria-label={L('Scan barcode', 'बारकोड स्कैन करें')}><Icon.scan /></button><VoiceBar mode="sell" /></div>
       <nav className="cats" aria-label={L('Categories', 'श्रेणियां')}>{cats.map((c) => {
         const p = d.products.find((x) => x.id === face[c.id]) ?? d.products.find((x) => x.shelf === c.id) ?? d.products[0];
         return <a key={c.id} href={'#/sell/' + c.id} aria-current={!q && c.id === cat?.id ? 'true' : undefined} onClick={() => setQ('')}><i style={{ background: aisle[p.shelf] }}><Pic p={p} size={50} /></i><span>{nameOf(c, lang)}</span></a>;
@@ -95,11 +96,12 @@ function Loose({ p, onClose }: { p: Product; onClose: () => void }) {
 
 function Bill() {
   const { d, now, lang, L } = useShop();
-  const { cart, cartCust, cartName, note, setQty, clearCart, act } = useStore();
+  const { cart, cartCust, cartName, note, coupon, setQty, clearCart, act } = useStore();
+  const [code, setCode] = useState<string | null>(null);
   const [ask, setAsk] = useState<'khata' | 'upi' | null>(null);
   const [edit, setEdit] = useState<Product | null>(null);
   const ids = Object.keys(cart);
-  const total = cartTotal(d, cart, now);
+  const full = cartTotal(d, cart, now), off = coupon ? couponOff(d, cart, coupon, now) : null, total = full - (off?.amt ?? 0);
   const who = cartCust ? d.customers.find((c) => c.id === cartCust)?.name : cartName;
   if (!ids.length) return <p className="none">{L('No items yet. Tap ADD on goods, or press Speak.', 'अभी कुछ नहीं। सामान पर जोड़ें दबाएं, या बोलें।')}</p>;
 
@@ -112,7 +114,7 @@ function Bill() {
         : L(`${rs(total)} cash sale saved.`, `${rs(total)} नकद बिक्री लिखी।`) + (note50 ? L(` From ${rs(note50)}, give back ${rs(note50 - total)}.`, ` ${rs(note50)} में से ${rs(note50 - total)} लौटाएं।`) : '');
     act((x) => {
       const y = newName ? { ...x, customers: [...x.customers, { id: id!, name: newName, phone, auto: phone ? 7 : undefined }] } : x;
-      return sell(y, cart, how, how === 'khata' ? id : undefined, t);
+      return sell(y, cart, how, how === 'khata' ? id : undefined, t, coupon);
     }, msg, noCart);
   };
 
@@ -135,7 +137,10 @@ function Bill() {
           </li>
         );
       })}</ul>
-      <div className="total"><span>{L('Total', 'कुल')}</span><b>{rs(total)}</b></div>
+      {coupon && off ? <p className="who">{off.why ? { none: L('This coupon does not exist.', 'यह कूपन नहीं है।'), old: L('This coupon has ended.', 'यह कूपन खत्म हो चुका है।'), min: L(`${coupon} needs a bill of ${rs(off.c?.min ?? 0)}.`, `${coupon} के लिए ${rs(off.c?.min ?? 0)} का बिल चाहिए।`), goods: L(`${coupon} does not work on these goods.`, `${coupon} इस सामान पर नहीं लगता।`) }[off.why] : L(`${coupon}: ${rs(off.amt)} off`, `${coupon}: ${rs(off.amt)} छूट`)} <button className="link" onClick={() => useStore.setState({ coupon: null })}>{L('Remove', 'हटाएं')}</button></p>
+        : !!d.coupons?.length && (code === null ? <button className="link" onClick={() => setCode('')}>{L('Use a coupon', 'कूपन लगाएं')}</button>
+          : <form className="inline" onSubmit={(e) => { e.preventDefault(); useStore.setState({ coupon: code.trim().toUpperCase() }); setCode(null); }}><Text auto label={L('Coupon code', 'कूपन कोड')} value={code} onChange={setCode} /><button className="btn" disabled={!code.trim()}>{L('Apply', 'लगाएं')}</button></form>)}
+      <div className="total"><span>{L('Total', 'कुल')}{off?.amt ? <s>{rs(full)}</s> : null}</span><b>{rs(total)}</b></div>
       {who && <p className="who">{L(`For ${who}`, `${who} के लिए`)} <button className="link" onClick={() => useStore.setState({ cartCust: null, cartName: null })}>{L('Remove', 'हटाएं')}</button></p>}
       <div className={'pays' + (who ? ' named' : '')}>
         {who && <button className="btn lal" onClick={() => pay('khata', cartCust ?? undefined, cartCust ? undefined : cartName ?? undefined)}>{L(`Write on ${who}'s khata`, `${who} के खाते में लिखें`)}</button>}
@@ -158,21 +163,12 @@ function Count({ p, onClose }: { p: Product; onClose: () => void }) {
   return <Sheet title={nameOf(p, lang)} onClose={onClose}><form onSubmit={(e) => { e.preventDefault(); setQty(p.id, Math.round(n ?? 0)); onClose(); }}><Num auto label={L('How many', 'कितने')} value={n} onChange={setN} /><button className="btn">{L('Done', 'हो गया')}</button></form></Sheet>;
 }
 
-export const upiLink = (id: string, shop: string, amount: number) => `upi://pay?pa=${id}&pn=${encodeURIComponent(shop)}&am=${amount.toFixed(2)}&cu=INR`;
-
 function Upi({ total, onClose, onPaid }: { total: number; onClose: () => void; onPaid: () => void }) {
   const { d, L } = useShop();
   const act = useStore((s) => s.act);
   const [id, setId] = useState('');
   const upi = d.shop.upi;
-  const svg = useMemo(() => {
-    if (!upi) return '';
-    const q = qrcode(0, 'M');
-    // The library writes single bytes, so a Hindi shop name is left percent-encoded.
-    q.addData(upiLink(upi, d.shop.name, total));
-    q.make();
-    return q.createSvgTag({ scalable: true, margin: 2 });
-  }, [upi, total, d.shop.name]);
+  const svg = useMemo(() => (upi ? qrSvg({ s: d.shop.name, u: upi, a: total }) : ''), [upi, total, d.shop.name]);
   return (
     <Sheet title={L(`Take ${rs(total)} by UPI`, `यूपीआई से ${rs(total)} लें`)} onClose={onClose}>
       {upi ? <><div className="qr" role="img" aria-label={L('QR code to pay', 'भुगतान का क्यूआर कोड')} dangerouslySetInnerHTML={{ __html: svg }} /><p className="hint mid">{upi}</p></>

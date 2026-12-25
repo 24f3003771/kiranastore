@@ -1,5 +1,6 @@
 import type { Customer, Data, Lang } from '../types';
 import { balances } from './predict';
+import { payUrl } from './pay';
 import { dayKey, daysBetween, fromKey, rs } from './util';
 
 /** WhatsApp number in full form (91...), or null when it cannot be right */
@@ -18,7 +19,7 @@ export const stockText = (l: Lang) => (l === 'hi'
 export function remindText(d: Data, name: string, amount: number) {
   const put: Record<string, string> = { name, shop: d.shop.name, amount: rs(amount) };
   return (d.shop.msg?.trim() || stockText(d.lang)).replace(/\{(name|shop|amount)\}/g, (_, k: string) => put[k])
-    + (d.shop.upi ? `\nUPI: ${d.shop.upi}` : '');
+    + (d.shop.upi ? `\n${d.lang === 'hi' ? 'यूपीआई से देने के लिए' : 'Pay by UPI'}: ${payUrl({ s: d.shop.name, u: d.shop.upi, a: Math.round(amount), n: name })}` : '');
 }
 
 export interface Due { c: Customer; amount: number; days: number }

@@ -2,6 +2,12 @@ import { Component, useEffect, type ReactNode } from 'react';
 import { ShopProvider, useRoute, useShop } from './ctx';
 import { askMunim, useStore } from './store';
 import { Icon, Logo } from './ui/Art';
+import { connect } from './lib/cloud';
+import { runAuto } from './lib/promo';
+import { Admin } from './screens/Admin';
+import { Blast, Offers } from './screens/Offers';
+import { PayPage } from './screens/PayPage';
+import { Scanner } from './ui/Scan';
 import { Start } from './screens/Start';
 import { Today } from './screens/Today';
 import { BillSheet, Sell } from './screens/Sell';
@@ -13,7 +19,15 @@ import { Hisaab, Settings } from './screens/More';
 
 export function App() {
   const { ready, data, load } = useStore();
-  useEffect(() => { load(); }, [load]);
+  const { screen, arg } = useRoute();
+  useEffect(() => { load().then(connect); }, [load]);
+  useEffect(() => {
+    if (!navigator.onLine) return;
+    const get = (u: string) => fetch(u).then((r) => r.json()).catch(() => ({}));
+    Promise.all([get('/api/agent'), get('/api/store')]).then(([a, s]) => useStore.setState({ server: { ai: a.ready === true, whatsapp: s.whatsapp === true, email: s.email === true, accounts: s.ready === true } }));
+  }, []);
+  if (screen === 'pay') return <PayPage code={arg ?? ''} />;
+  if (screen === 'admin') return <Admin />;
   if (!ready) return null;
   if (!data) return <Start />;
   return <Guard><ShopProvider><Shell /></ShopProvider></Guard>;
@@ -40,21 +54,17 @@ class Guard extends Component<{ children: ReactNode }, { broke: boolean }> {
 
 function Shell() {
   const { screen, arg } = useRoute();
-  const { L } = useShop();
-  const { sending, billOpen, toast, saveFailed } = useStore();
+  const { d, m, L } = useShop();
+  const { scan, blast, sending, billOpen, toast, saveFailed } = useStore();
   useEffect(() => { if (screen !== 'munim') scrollTo(0, 0); }, [screen, arg]);
-  useEffect(() => {
-    if (!navigator.onLine) return;
-    const ready = (u: string) => fetch(u).then((r) => r.json()).then((x) => x.ready === true).catch(() => false);
-    Promise.all([ready('/api/agent'), ready('/api/remind')]).then(([ai, whatsapp]) => useStore.setState({ server: { ai, whatsapp } }));
-  }, []);
+  useEffect(() => { const x = runAuto(d, m); if (x !== d) useStore.setState({ data: x }); }, [d, m]);
   useAutoSend();
 
   const page: Record<string, ReactNode> = {
     today: <Today />, sell: <Sell />, stock: arg ? <Item key={arg} id={arg} /> : <Stock />, receive: <Receive />, list: <BuyList />,
-    khata: arg ? <Person key={arg} id={arg} /> : <Khata />, hisaab: <Hisaab />, settings: <Settings />, munim: <Munim />,
+    khata: arg ? <Person key={arg} id={arg} /> : <Khata />, hisaab: <Hisaab />, settings: <Settings />, munim: <Munim />, offers: <Offers />,
   };
-  const here = { receive: 'stock', list: 'stock', hisaab: 'today', settings: 'today' }[screen] ?? screen;
+  const here = { receive: 'stock', list: 'stock', hisaab: 'today', settings: 'today', offers: 'today' }[screen] ?? screen;
   const tab = (id: 'today' | 'sell' | 'stock' | 'khata', name: string) => {
     const Ic = Icon[id];
     return <a href={'#/' + id} aria-current={here === id ? 'page' : undefined}><Ic />{name}</a>;
@@ -74,6 +84,8 @@ function Shell() {
       </nav>
       {billOpen && <BillSheet />}
       {sending.length > 0 && <Sending />}
+      {blast && <Blast />}
+      {scan && <Scanner />}
       {toast && <Toast key={toast.id} />}
     </div>
   );

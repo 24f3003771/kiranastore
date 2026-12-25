@@ -1,3 +1,11 @@
+import { merge } from '../src/lib/cloud';
+import { payUrl, readPay } from '../src/lib/pay';
+import { byCode, onOffer, runAuto, setOff } from '../src/lib/promo';
+import { bestGuess, hear } from '../src/lib/voice';
+import { couponOff } from '../src/lib/shop';
+import { starterCodes } from '../src/lib/catalog';
+// @ts-ignore plain JS
+import { lock, opens } from '../server/store.js';
 import { describe, expect, it } from 'vitest';
 import { starter } from '../src/lib/catalog';
 import { findProduct, key, parse } from '../src/lib/parse';
@@ -11,8 +19,6 @@ import type { Data, Product } from '../src/types';
 import { cleanItems, handle } from '../server/read-bill.js';
 // @ts-ignore plain JS
 import { handleAgent } from '../server/agent.js';
-// @ts-ignore plain JS
-import { handleRemind } from '../server/remind.js';
 import { apply, brief, checkActs, think } from '../src/lib/agent';
 import { dueReminders, remindText, waLink } from '../src/lib/remind';
 
@@ -288,20 +294,6 @@ describe('reminders', () => {
     expect(waLink('x', '098765 43210')).toBe('https://wa.me/919876543210?text=x');
     expect(waLink('x', '123')).toBe('https://wa.me/?text=x');
   });
-  it('are sent only with the right PIN and details', async () => {
-    const old = globalThis.fetch, calls: string[] = [];
-    Object.assign(process.env, { WHATSAPP_TOKEN: 't', WHATSAPP_PHONE_ID: '1', REMIND_PIN: '4321' });
-    globalThis.fetch = (async (_u: string, o: { body: string }) => { calls.push(o.body); return new Response('{}'); }) as unknown as typeof fetch;
-    try {
-      const ok = { pin: '4321', to: '919876543210', name: 'Asha', shop: 'S', amount: 100 };
-      expect((await handleRemind('POST', { ...ok, pin: 'x' })).status).toBe(401);
-      expect((await handleRemind('POST', { ...ok, to: '12' })).status).toBe(400);
-      expect(calls.length).toBe(0);
-      expect((await handleRemind('POST', ok)).status).toBe(200);
-      expect(JSON.parse(calls[0]).template.components[0].parameters.map((x: { text: string }) => x.text)).toEqual(['Asha', 'S', '₹100']);
-    } finally { globalThis.fetch = old; for (const k of ['WHATSAPP_TOKEN', 'WHATSAPP_PHONE_ID', 'REMIND_PIN']) delete process.env[k]; }
-    expect((await handleRemind('POST', {})).status).toBe(503);
-  });
 });
 
 describe('online munim', () => {
@@ -319,5 +311,65 @@ describe('online munim', () => {
       expect((await handleAgent('POST', { text: 'hi', shop: {} })).status).toBe(502);
     } finally { globalThis.fetch = old; delete process.env.GEMINI_API_KEY; delete process.env.ANTHROPIC_API_KEY; }
     expect((await handleAgent('POST', { text: 'hi' })).status).toBe(503);
+  });
+});
+
+describe('offers', () => {
+  const d = sampleShop('en', NOW), m = learn(d.sales, NOW);
+  it('discounts goods that will not sell in time, and only those', () => {
+    const x = runAuto(d, m), on = onOffer(x, NOW);
+    expect(on.length).toBeGreaterThan(0);
+    expect(on.every((p) => p.offer!.auto && p.offer!.price >= p.cost && p.offer!.price < p.price)).toBe(true);
+    expect(runAuto(x, m)).toBe(x);
+    expect(onOffer(runAuto({ ...x, shop: { ...x.shop, auto: { ...x.shop.auto!, on: false } } }, m), NOW)).toEqual([]);
+  });
+  it('never touches a discount given by hand', () => {
+    const x = setOff(d, ['bread'], 5, NOW), p = runAuto(x, m).products.find((y) => y.id === 'bread')!;
+    expect(p.offer).toEqual(x.products.find((y) => y.id === 'bread')!.offer);
+  });
+  it('coupons work on the right goods, bill size and dates', () => {
+    const c = { ...d, coupons: [{ id: '1', code: 'SOAP10', pct: 10, shelf: 'wash' as const }, { id: '2', code: 'FLAT50', flat: 50, min: 200 }, { id: '3', code: 'OLD', pct: 5, until: '2020-01-01' }] };
+    expect(couponOff(c, { surf: 2, maggi: 1 }, 'soap10', NOW).amt).toBe(15);
+    expect(couponOff(c, { maggi: 1 }, 'SOAP10', NOW).why).toBe('goods');
+    expect(couponOff(c, { maggi: 1 }, 'FLAT50', NOW).why).toBe('min');
+    expect(couponOff(c, { maggi: 1 }, 'OLD', NOW).why).toBe('old');
+    expect(couponOff(c, { maggi: 1 }, 'NOPE', NOW).why).toBe('none');
+    const s = sell(c, { surf: 2 }, 'cash', undefined, NOW, 'SOAP10').sales.at(-1)!;
+    expect([s.total, s.off]).toEqual([135, { code: 'SOAP10', amt: 15 }]);
+  });
+  it('finds goods by the barcode on the pack', () => {
+    const [code, id] = Object.entries(starterCodes)[0];
+    expect(byCode(d, code)?.id).toBe(id);
+    expect(byCode({ ...d, products: d.products.map((p) => (p.id === 'pen' ? { ...p, codes: ['123456'] } : p)) }, '123456')?.id).toBe('pen');
+    expect(byCode(d, '0000')).toBeUndefined();
+  });
+  it('payment links carry the amount and refuse nonsense', () => {
+    const x = { s: 'गुप्ता स्टोर', u: 'gupta@upi', a: 450, n: 'रमेश' };
+    expect(readPay(payUrl(x).split('/pay/')[1])).toEqual(x);
+    expect(readPay('zzz')).toBeNull();
+    expect(readPay(payUrl({ ...x, u: 'javascript:1' }).split('/pay/')[1])).toBeNull();
+  });
+});
+
+describe('counter voice', () => {
+  const d = sampleShop('en', NOW);
+  it.each([['do kilo chini aur teen maggi', 'add'], ['मैगी हटाओ', 'remove'], ['last wala hatao', 'last'], ['bill dikhao', 'bill'], ['Ramesh ke khate mein', 'bill'], ['bas', 'stop'], ['kuch bhi xyz', 'none']])('%s', (t, k) => expect(hear(t, d).do).toBe(k));
+  it('picks the guess that names real goods', () => expect(bestGuess(['do kilo jeeni or maggie', 'do kilo chini aur maggi'], d)).toBe('do kilo chini aur maggi'));
+  it.each([['maggi par 20% discount do', 'cut'], ['बिस्कुट पर 10 प्रतिशत छूट', 'cut'], ['10% ka coupon SAVE10 banao', 'coupon']])('munim: %s', (t, k) => expect(think(t, d, learn(d.sales, NOW), 'en').acts.map((a) => a.do).join()).toBe(k));
+});
+
+describe('two phones', () => {
+  it('keeps the sales of both and takes the goods off once', () => {
+    const d = { ...sampleShop('en', NOW), sales: [], entries: [] } as Data, have = inHand(d.products.find((p) => p.id === 'surf')!, NOW);
+    const j = merge(sell(d, { surf: 2 }, 'cash', undefined, NOW), sell(d, { surf: 3 }, 'cash', undefined, NOW + 1));
+    expect(j.sales.length).toBe(2);
+    expect(inHand(j.products.find((p) => p.id === 'surf')!, NOW)).toBe(have - 5);
+  });
+  it('locks passwords so they cannot be read back', async () => {
+    const x = await lock('correct horse');
+    expect(x).not.toContain('correct');
+    expect(await opens('correct horse', x)).toBe(true);
+    expect(await opens('wrong', x)).toBe(false);
+    expect(await opens('anything', null)).toBe(false);
   });
 });

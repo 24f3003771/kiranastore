@@ -1,8 +1,17 @@
-import type { Data, Pay, Product, SaleLine } from '../types';
+import type { Coupon, Data, Pay, Product, SaleLine } from '../types';
 import { expired, fefo, priceOf } from './predict';
-import { r3, uid } from './util';
+import { fromKey, r3, startOfDay, uid } from './util';
 
 export const lineAmount = (p: Product, qty: number, now: number) => Math.round(priceOf(p, now) * qty * 100) / 100;
+/** What a coupon takes off this bill, or why it does not work */
+export function couponOff(d: Data, cart: Record<string, number>, code: string, now: number): { amt: number; why?: 'none' | 'old' | 'min' | 'goods'; c?: Coupon } {
+  const c = d.coupons?.find((x) => x.code === code.trim().toUpperCase());
+  if (!c) return { amt: 0, why: 'none' };
+  if (c.until && fromKey(c.until) < startOfDay(now)) return { amt: 0, why: 'old', c };
+  if (c.min && cartTotal(d, cart, now) < c.min) return { amt: 0, why: 'min', c };
+  const on = Object.entries(cart).reduce((s, [id, q]) => { const p = d.products.find((x) => x.id === id); return p && (!c.shelf || p.shelf === c.shelf) ? s + lineAmount(p, q, now) : s; }, 0);
+  return on ? { amt: Math.min(Math.round(on), Math.round(c.pct ? on * c.pct / 100 : c.flat ?? 0)), c } : { amt: 0, why: 'goods', c };
+}
 export const cartTotal = (d: Data, cart: Record<string, number>, now: number) =>
   Math.round(Object.entries(cart).reduce((s, [id, q]) => {
     const p = d.products.find((x) => x.id === id);
@@ -26,7 +35,7 @@ export function take(p: Product, qty: number, now: number) {
   return { p: { ...p, batches }, takes };
 }
 
-export function sell(d: Data, cart: Record<string, number>, pay: Pay, cust: string | undefined, now: number): Data {
+export function sell(d: Data, cart: Record<string, number>, pay: Pay, cust: string | undefined, now: number, code?: string | null): Data {
   const lines: SaleLine[] = [];
   const products = d.products.map((p) => {
     const qty = cart[p.id];
@@ -36,11 +45,12 @@ export function sell(d: Data, cart: Record<string, number>, pay: Pay, cust: stri
     return r.p;
   });
   if (!lines.length) return d;
-  const total = cartTotal(d, cart, now);
+  const off = code ? couponOff(d, cart, code, now) : null;
+  const total = cartTotal(d, cart, now) - (off?.amt ?? 0);
   const id = uid();
   return {
     ...d, products,
-    sales: [...d.sales, { id, t: now, lines, total, pay, cust }],
+    sales: [...d.sales, { id, t: now, lines, total, pay, cust, ...(off?.amt ? { off: { code: off.c!.code, amt: off.amt } } : {}) }],
     entries: pay === 'khata' && cust ? [...d.entries, { id: uid(), cust, t: now, amt: total, sale: id }] : d.entries,
   };
 }

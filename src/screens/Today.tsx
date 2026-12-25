@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useShop } from '../ctx';
 import { cancelSale } from '../lib/shop';
-import { MIN_HISTORY, buyJobs, cover, dayTotals, expiryJobs, hidden, oweJobs, type Job } from '../lib/predict';
+import { MIN_HISTORY, offerOn, buyJobs, cover, dayTotals, expiryJobs, hidden, oweJobs, type Job } from '../lib/predict';
 import { addDays, dayKey, nameOf, qtyText, rs, rsExact, startOfDay, timeText, unitText } from '../lib/util';
 import { remindText } from '../lib/remind';
 import { aisle, shelves } from '../lib/catalog';
@@ -25,7 +25,7 @@ export function Today() {
   const buy = show(buyJobs(d, m)).filter((j) => !(j.p.id in d.list));
   const exp = show(expiryJobs(d, m)), owe = show(oweJobs(d, m));
   const recent = d.sales.filter((s) => s.t >= startOfDay(now)).reverse().slice(0, 6);
-  const listed = Object.keys(d.list).length, jobs = buy.length + exp.length + owe.length;
+  const listed = Object.keys(d.list).length, jobs = buy.length + exp.filter((j) => !offerOn(j.p, now)).length + owe.length;
 
   return (
     <div className="today">
@@ -38,6 +38,10 @@ export function Today() {
       </header>
 
       <button className="helper" onClick={() => askMunim(false)}><span><b>{jobs ? L(`${jobs} jobs for today`, `आज के ${jobs} काम`) : L('All work is done', 'सब काम हो गया')}</b><small>{jobs ? L('Munim has them ready. Check and approve.', 'मुनीम ने तैयार रखे हैं। देखकर हां करें।') : L('Ask the munim anything about the shop.', 'दुकान के बारे में मुनीम से कुछ भी पूछें।')}</small></span><i>{L('Open', 'खोलें')}</i></button>
+
+      <nav className="quick" aria-label={L('Shortcuts', 'शॉर्टकट')}>
+        <button onClick={() => useStore.setState({ scan: 'sell' })}><Icon.scan />{L('Scan to bill', 'स्कैन से बिल')}</button><a href="#/receive"><Icon.stock />{L('Stock in', 'माल आया')}</a><a href="#/offers"><Icon.tag />{L('Offers', 'ऑफर')}</a><a href="#/khata"><Icon.khata />{L('Customers', 'ग्राहक')}</a>
+      </nav>
 
       <nav className="aisles" aria-label={L('Categories', 'श्रेणियां')}>{shelves.filter((x) => d.products.some((p) => p.shelf === x.id)).map((x) => <a key={x.id} href={'#/sell/' + x.id} style={{ background: aisle[x.id] }}><span>{nameOf(x, lang)}</span><Pic p={d.products.find((p) => p.id === face[x.id]) ?? d.products.find((p) => p.shelf === x.id)!} size={84} /></a>)}</nav>
 
@@ -58,7 +62,7 @@ export function Today() {
             <h3>{nameOf(j.p, lang)}</h3>
             <p className={'state' + (j.days < 0 ? ' red' : '')}>{j.days < 0 ? L('Expired', 'तारीख निकल गई') : j.days === 0 ? L('Last day', 'आखिरी दिन') : daysText(j.days, L)}</p>
             <p className="price">{j.days < 0 ? <span>{L(`${qtyText(j.left, j.p.unit, lang)} to remove`, `${qtyText(j.left, j.p.unit, lang)} हटाएं`)}</span> : <><b>{rsExact(j.price ?? j.p.price)}</b>{j.price !== null && <s>{rsExact(j.p.price)}</s>}</>}</p>
-            <button className="add" onClick={() => setOpen(j)}>{j.days < 0 ? L('Remove', 'हटाएं') : j.price !== null ? L('Put on offer', 'छूट लगाएं') : L('See', 'देखें')}</button></article>
+            <button className="add" onClick={() => (j.days >= 0 && offerOn(j.p, now) ? go('offers') : setOpen(j))}>{j.days >= 0 && offerOn(j.p, now) ? L('Tell customers', 'ग्राहकों को बताएं') : j.days < 0 ? L('Remove', 'हटाएं') : j.price !== null ? L('Put on offer', 'छूट लगाएं') : L('See', 'देखें')}</button></article>
         ))}</div> : <p className="ok">{L('Nothing is at risk of expiring.', 'कुछ भी खराब होने वाला नहीं है।')}</p>}
       </section>
 
