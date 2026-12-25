@@ -69,7 +69,7 @@ export function Today() {
       <section className="lane due">
         <div className="head"><h2>{L('Payments due', 'पैसे लेने हैं')} {owe.length > 0 && <i>{owe.length}</i>}</h2><a href="#/khata">{L('All khata', 'सारे खाते')}</a></div>
         {owe.length ? <ul className="rows people">{owe.slice(0, 5).map((j) => (
-          <li key={j.id}><Face name={d.customers.find((c) => c.id === j.cust)?.name ?? '?'} /><a href={'#/khata/' + j.cust} className="grow"><b>{d.customers.find((c) => c.id === j.cust)?.name}</b><small className={j.late ? 'red' : ''}>{j.late ? L('Promised day has passed', 'वादे का दिन निकल गया') : L(`For ${j.days} days`, `${j.days} दिन से`)}</small></a>
+          <li key={j.id}><Face name={d.customers.find((c) => c.id === j.cust)?.name ?? '?'} /><a href={'#/khata/' + j.cust} className="grow"><b>{d.customers.find((c) => c.id === j.cust)?.name}</b><small className={j.late ? 'red' : ''}>{j.late ? L('Promised day has passed', 'वादे का दिन निकल गया') : (j.days < 1 ? L('Since today', 'आज से') : j.days === 1 ? L('For 1 day', '1 दिन से') : L(`For ${j.days} days`, `${j.days} दिन से`))}</small></a>
             <span className="amt">{rs(j.amount)}</span><button className="add" onClick={() => useStore.setState({ sending: [j.cust] })}>{L('Remind', 'याद दिलाएं')}</button></li>
         ))}</ul> : <p className="ok">{L('Nobody is late.', 'किसी को देर नहीं हुई।')}</p>}
       </section>

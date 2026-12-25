@@ -99,7 +99,7 @@ export function Person({ id }: { id: string }) {
   return (
     <div className="page">
       <Top title={c.name} to="khata"><button className="link" onClick={() => setForm('edit')}>{L('Change', 'बदलें')}</button></Top>
-      <section className="owed"><Face name={c.name} /><p>{c.phone ? <a href={'tel:+' + num}>{c.phone}</a> : <button className="link" onClick={() => setForm('edit')}>{L('Add number', 'नंबर जोड़ें')}</button>}{c.email && <a href={'mailto:' + c.email}>{c.email}</a>}</p><b className={b.amount > 0 ? 'red' : ''}>{b.amount > 0 ? L(`Owes ${rs(b.amount)}`, `${rs(b.amount)} बाकी`) : b.amount < 0 ? L(`${rs(-b.amount)} in advance`, `${rs(-b.amount)} पहले से जमा`) : L('All paid', 'सब चुका दिया')}</b></section>
+      <section className="owed"><Face name={c.name} /><p>{c.phone ? <a href={'tel:+' + num}>{c.phone}</a> : <button className="link" onClick={() => setForm('edit')}>{L('Add number', 'नंबर जोड़ें')}</button>}{c.email && <a className="mailto" href={'mailto:' + c.email}>{c.email}</a>}</p><b className={b.amount > 0 ? 'red' : ''}>{b.amount > 0 ? L(`Owes ${rs(b.amount)}`, `${rs(b.amount)} बाकी`) : b.amount < 0 ? L(`${rs(-b.amount)} in advance`, `${rs(-b.amount)} पहले से जमा`) : L('All paid', 'सब चुका दिया')}</b></section>
       {b.since && <p>{L(`Oldest amount is from ${dateText(b.since, lang)}, ${daysBetween(b.since, now)} days ago.`, `सबसे पुराना ${dateText(b.since, lang)} का है, ${daysBetween(b.since, now)} दिन पहले।`)}</p>}
       <div className="acts"><button className="btn" onClick={() => { setAmt(null); setForm('got'); }}>{L('Got money', 'पैसे मिले')}</button><button className="btn lal" onClick={() => { setAmt(null); setForm('gave'); }}>{L('Write credit', 'उधार लिखें')}</button></div>
       {b.amount > 0 && <>

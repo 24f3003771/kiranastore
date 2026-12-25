@@ -178,3 +178,4 @@ html[lang=hi] body { word-spacing: .1em; } html[lang=hi] .cats a { line-height: 
 /* room to scroll the last button above the message strip */
 body:has(.toast) .page { padding-bottom: 150px; }
 blockquote { overflow-wrap: anywhere; }
+.owed a { overflow-wrap: anywhere; } .owed .mailto { display: block; }

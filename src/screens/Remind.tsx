@@ -25,7 +25,7 @@ export function Sending() {
   };
   return (
     <Sheet title={total > 1 ? L(`Reminder ${total - sending.length + 1} of ${total}`, `${total} में से ${total - sending.length + 1}`) : L('Send a reminder', 'याद दिलाएं')} onClose={() => useStore.setState({ sending: [] })}>
-      <div className="person"><Face name={c.name} /><div><b>{c.name}</b><small>{L(`For ${days} days`, `${days} दिन से`)}{c.phone ? ', ' + c.phone : ''}</small></div><strong className="red">{rs(amount)}</strong></div>
+      <div className="person"><Face name={c.name} /><div><b>{c.name}</b><small>{(days < 1 ? L('Since today', 'आज से') : days === 1 ? L('For 1 day', '1 दिन से') : L(`For ${days} days`, `${days} दिन से`))}{c.phone ? ', ' + c.phone : ''}</small></div><strong className="red">{rs(amount)}</strong></div>
       <blockquote>{text}</blockquote>
       {!fullPhone(c.phone) && <Text label={L(`${c.name}'s WhatsApp number`, `${c.name} का व्हाट्सऐप नंबर`)} value={phone} onChange={setPhone} type="tel" inputMode="tel" hint={L('Saved for next time. Leave empty to choose the person in WhatsApp.', 'अगली बार के लिए सेव होगा। खाली छोड़ें तो व्हाट्सऐप में खुद चुनें।')} />}
       <a className="btn" target="_blank" rel="noreferrer" href={waLink(text, typed ?? c.phone)} onClick={() => setTimeout(sent, 60)}>{L('Send on WhatsApp', 'व्हाट्सऐप पर भेजें')}</a>
