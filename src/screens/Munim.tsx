@@ -29,11 +29,15 @@ export function Munim() {
     setText(''); put({ mine: true, text: t.trim() });
     const { data } = useStore.getState();
     let r: Reply = think(t, data!, m, lang);
-    if (r.lost && server.ai) {
+    if ((r.lost || r.unsure) && server.ai) {
       setBusy(true);
       try {
         const a = await fetch('/api/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: t.trim(), lang, shop: brief(data!, m) }) });
-        if (a.ok) { const j = await a.json(); r = { text: String(j.reply), acts: checkActs(j.actions, data!, m) }; }
+        if (a.ok) { const j = await a.json(); const acts = checkActs(j.actions, data!, m);
+          // A half-understood message keeps the phone's own card unless the online AI has a better one.
+          if (acts.length || !r.unsure)
+          // If nothing it proposed made sense, do not show a reply that sounds as if it was done.
+          r = { text: j.actions?.length && !acts.length ? L('I did not get all of that. Say the item, how many, and for whom.', 'पूरी बात समझ नहीं आई। सामान, कितना और किसके लिए, यह बोलें।') : String(j.reply), acts }; }
       } catch { /* offline: keep the phone's own answer */ }
       setBusy(false);
     }

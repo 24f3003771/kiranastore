@@ -68,6 +68,7 @@ Everything works without these except the row's own feature.
 | `DATABASE_URL` | Store login, online records, control panel | Neon |
 | `ADMIN_PASSWORD` | The real control panel | Make one up |
 | `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` | Bill photos, free-form questions | Google AI Studio (free tier) or Anthropic |
+| `NVIDIA_API_KEY` | Free-form questions, when neither key above is set. No bill photos | build.nvidia.com |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Reminders and offers by email, all at once | Resend. Needs a domain you own |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID` | WhatsApp to all customers without pressing send | Meta WhatsApp Business Platform. Meta charges per message |
 

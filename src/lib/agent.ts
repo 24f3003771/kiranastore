@@ -22,7 +22,7 @@ export type Act =
   | { do: 'cut'; pids: string[]; pct: number }
   | { do: 'coupon'; code: string; pct: number; shelf?: Shelf };
 export interface Line { pid: string; qty: number }
-export interface Reply { text: string; acts: Act[]; go?: string; lost?: boolean }
+export interface Reply { text: string; acts: Act[]; go?: string; lost?: boolean; unsure?: boolean }
 
 const REMIND = /remind|yaad\s*(dila|kar)|takaz|taqaz|याद\s*(दिला|कर)|रिमाइंड|तकाज/;
 const ORDER = /manga\s?(o|do|na|lo|wa)|\border\b|buying list|mang(wa|va)|मंगा|मंगवा|ऑर्डर/;
@@ -115,9 +115,9 @@ function one(t: string, d: Data, m: Model, lang: Lang): Reply {
   }
 
   const note = said.unknown.length ? L(`I did not understand: ${said.unknown.join(', ')}. Please check.`, `यह समझ नहीं आया: ${said.unknown.join(', ')}। देख लीजिए।`) : '';
-  if (said.intent === 'sale') return { text: note, acts: [{ do: 'sale', lines: said.lines, cust: said.cust, newName: said.newName, pay: said.pay }] };
-  if (said.intent === 'stock') return { text: note, acts: [{ do: 'stock', lines: said.lines }] };
-  if ((said.intent === 'paid' || said.intent === 'due') && said.amount && (said.cust || said.newName)) return { text: note, acts: [{ do: said.intent, cust: said.cust, newName: said.newName, amount: said.amount }] };
+  if (said.intent === 'sale') return { text: note, unsure: said.unknown.length > 1, acts: [{ do: 'sale', lines: said.lines, cust: said.cust, newName: said.newName, pay: said.pay }] };
+  if (said.intent === 'stock') return { text: note, unsure: said.unknown.length > 1, acts: [{ do: 'stock', lines: said.lines }] };
+  if ((said.intent === 'paid' || said.intent === 'due') && said.amount && (said.cust || said.newName)) return { text: note, unsure: said.unknown.length > 1, acts: [{ do: said.intent, cust: said.cust, newName: said.newName, amount: said.amount }] };
   if (said.intent === 'ask' || /\?|owe|sold|profit|buy|udhaar|bika|बिक|मुनाफ|उधार/i.test(t)) {
     const a = answer(t, d, m, lang);
     return { text: a.text, acts: [], go: a.go, lost: !a.go };
@@ -211,7 +211,7 @@ export function checkActs(raw: unknown, d: Data, m: Model): Act[] {
     const x = r as Record<string, unknown>;
     const lines = (Array.isArray(x.items) ? x.items : []).flatMap((i: Record<string, unknown>) => {
       const p = d.products.find((y) => y.id === i?.id), q = Number(i?.qty);
-      return p && q > 0 && q < 100_000 ? [{ pid: p.id, qty: p.unit === 'pc' ? Math.max(1, Math.round(q)) : Math.round(q * 1000) / 1000 }] : [];
+      return p && (q > 0 || x.type === 'discount' || x.type === 'price') && !(q >= 100_000) ? [{ pid: p.id, qty: p.unit === 'pc' ? Math.max(1, Math.round(q || 1)) : Math.round((q || 1) * 1000) / 1000 }] : [];
     });
     const c = d.customers.find((y) => y.id === x.customer);
     const name = String(x.newName ?? '').trim().slice(0, 60) || undefined;

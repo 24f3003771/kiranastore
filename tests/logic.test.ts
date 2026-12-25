@@ -18,7 +18,7 @@ import type { Data, Product } from '../src/types';
 // @ts-ignore plain JS
 import { cleanItems, handle } from '../server/read-bill.js';
 // @ts-ignore plain JS
-import { handleAgent } from '../server/agent.js';
+import { handleAgent, short } from '../server/agent.js';
 import { apply, brief, checkActs, think } from '../src/lib/agent';
 import { dueReminders, remindText, waLink } from '../src/lib/remind';
 
@@ -297,6 +297,31 @@ describe('reminders', () => {
 });
 
 describe('online munim', () => {
+  it('uses NVIDIA, moves to the second model when the first fails, and keeps photos off', async () => {
+    const old = globalThis.fetch, reply = JSON.stringify({ reply: 'ok', actions: [] }), models: string[] = [];
+    process.env.NVIDIA_API_KEY = 'k';
+    try {
+      globalThis.fetch = (async (_: string, o: { body: string }) => { models.push(JSON.parse(o.body).model); return models.length === 1 ? new Response('busy', { status: 503 }) : new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: reply } }] })); }) as never;
+      expect(await handleAgent('POST', { text: 'hi', shop: {} })).toEqual({ status: 200, body: JSON.parse(reply) });
+      expect(new Set(models).size).toBe(2);
+      expect((await handleAgent('GET')).body).toEqual({ ready: true });
+      expect((await handle('GET')).body).toEqual({ ready: false });
+      expect((await handle('POST', { image: 'data:image/jpeg;base64,QUJD' })).status).toBe(503);
+    } finally { globalThis.fetch = old; delete process.env.NVIDIA_API_KEY; }
+  });
+  it('cuts a rambling answer short', () => {
+    expect(short('One is Rs. 500. Two. Three? Four. Five.')).toBe('One is Rs. 500. Two. Three?');
+  });
+  it('knows when it only half understood', () => {
+    const d = sampleShop('en', NOW), m = learn(d.sales, NOW);
+    expect(think('Sharma ji ka beta aaya tha, do Maggi le gaya, unke hisaab mein chadha dena', d, m, 'en').unsure).toBe(true);
+    expect(think('do kilo chini aur teen maggi', d, m, 'en').unsure).toBeFalsy();
+  });
+  it('takes a discount without a quantity but not a sale without one', () => {
+    const d = sampleShop('en', NOW), m = learn(d.sales, NOW), items = [{ id: 'maggi', qty: 0 }];
+    expect(checkActs([{ type: 'discount', items, amount: 10 }], d, m)).toEqual([{ do: 'cut', pids: ['maggi'], pct: 10 }]);
+    expect(checkActs([{ type: 'sale', items }], d, m)).toEqual([]);
+  });
   it('answers through either provider and fails politely', async () => {
     const old = globalThis.fetch, reply = JSON.stringify({ reply: 'ok', actions: [{ type: 'remind' }] });
     try {
